@@ -70,7 +70,8 @@ class Renderer:
             pic=lambda a: self.sel.picture(a).as_uri(), thumb=self._thumb, file=lambda p: Path(p).as_uri(), crop=crop_position,
         )  # fmt: skip
 
-    def run(self, cards: list[Card]) -> None:
+    def run(self, cards: list[Card]) -> list[Path]:
+        paths = []
         with sync_playwright() as p:
             browser = p.chromium.launch(args=["--no-sandbox", "--disable-dev-shm-usage", "--allow-file-access-from-files", "--force-color-profile=srgb"])
             page = browser.new_page(viewport={"width": 1080, "height": 1920}, device_scale_factor=SCALE)
@@ -82,7 +83,9 @@ class Renderer:
                 shot = Image.open(io.BytesIO(page.screenshot())).convert("RGB")
                 path = self.out / f"{CARD_PREFIX}{self.year}-{i:02}-{card.kind}.jpg"
                 shot.save(path, quality=92, subsampling=0, optimize=True, exif=_exif(card_time(self.day, i), card.text))
+                paths.append(path)
             browser.close()
+        return paths
 
 
 def card_day(year: int, first: date) -> date:

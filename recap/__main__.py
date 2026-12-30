@@ -9,7 +9,6 @@ import os
 import shutil
 import signal
 import sys
-import tempfile
 import time
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
@@ -18,13 +17,12 @@ from pathlib import Path
 import httpx
 
 from . import __version__
-from .config import Config, Moment
-from .immich import Database
+from .config import ALIVE, Config, Moment
 from .job import make, publish, remove, sessions
+from .model import CARD_PREFIX
 
 log = logging.getLogger("recap")
 
-ALIVE = Path(tempfile.gettempdir()) / "recap-alive"
 RETRY_MINUTES = 15
 RETRIES = 40
 
@@ -61,7 +59,7 @@ class Pending:
     def cards(self, user: str) -> list[Path]:
         """Empty unless all cards of the user were finished."""
         folder = self.root / user
-        return sorted(folder.glob("*.jpg")) if (folder / "complete").exists() else []
+        return sorted(folder.glob(f"{CARD_PREFIX}*")) if (folder / "complete").exists() else []
 
     def start(self, user: str) -> Path:
         self.drop(user)
@@ -77,16 +75,18 @@ class Pending:
 
 
 def each_user(cfg: Config, work: Callable) -> bool:
-    """Calls work(api, db) per user. One failing user does not affect the others."""
+    """Calls work(api) per user. One failing user does not affect the others."""
     ok = True
-    with sessions(cfg) as clients:
-        for api, db in clients:
-            ALIVE.touch()
-            try:
-                work(api, db)
-            except Exception:
-                log.exception("%s: recap failed", api.user.name)
-                ok = False
+    for api in sessions(cfg):
+        ALIVE.touch()
+        if api is None:
+            ok = False
+            continue
+        try:
+            work(api)
+        except Exception:
+            log.exception("%s: recap failed", api.user.name)
+            ok = False
     return ok
 
 
@@ -94,7 +94,7 @@ def prepare(cfg: Config, year: int, first: date, force: bool = False) -> bool:
     """Phase one: analyse the libraries and draw the cards for the day `first`. Changes nothing in Immich."""
     state, pending = State(cfg), Pending(cfg, year)
 
-    def work(api, db) -> None:
+    def work(api) -> None:
         user = api.user
         if not force:
             if state.has(year, user.id) or api.recap_memories(year):
@@ -104,7 +104,7 @@ def prepare(cfg: Config, year: int, first: date, force: bool = False) -> bool:
             if pending.cards(user.id):
                 log.info("%s: cards are already drawn", user.name)
                 return
-        if make(cfg, api, db, year, first, pending.start(user.id)):
+        if make(cfg, api, year, first, pending.start(user.id)):
             pending.finish(user.id)
         else:
             pending.drop(user.id)
@@ -117,7 +117,7 @@ def show(cfg: Config, year: int, first: date) -> bool:
     """Phase two: put the finished cards into Immich."""
     state, pending = State(cfg), Pending(cfg, year)
 
-    def work(api, _) -> None:
+    def work(api) -> None:
         if cards := pending.cards(api.user.id):
             publish(cfg, api, year, cards, first)
             state.add(year, api.user.id)
@@ -153,31 +153,11 @@ def _wait_until(when: datetime) -> None:
         time.sleep(min(30, left))
 
 
-def _stop(cfg: Config) -> None:
-    """Container is being stopped. Unwinding a run can take longer than Docker waits, so clean up and leave at once."""
-    try:
-        forget_keys(cfg)
-    finally:
-        os._exit(0)
-
-
-def forget_keys(cfg: Config) -> None:
-    """Removes temporary API keys, also those of a run that was killed."""
-    if not cfg.use_db:
-        return
-    try:
-        db = Database(cfg)
-        db.drop_keys()
-        db.close()
-    except Exception as e:
-        log.warning("Cannot check for left-over API keys: %s", str(e).splitlines()[0])
-
-
 def _try(what: Callable[..., bool], *args) -> bool:
     ALIVE.touch()
     try:
         return what(*args)
-    except Exception as e:  # e.g. Immich or its database is down for a backup
+    except Exception as e:  # e.g. Immich is down for a backup
         log.error("Recap run failed: %s: %s", type(e).__name__, e)
         return False
 
@@ -217,8 +197,8 @@ def yearly(cfg: Config, run: datetime) -> bool:
 
 
 def serve(cfg: Config) -> None:
-    ALIVE.touch()
-    forget_keys(cfg)
+    wait_for_immich(cfg)
+    each_user(cfg, lambda api: log.info("%s: the API key works", api.user.name))
     now = datetime.now()
     last = next(r for r in (at(now.year, cfg.run_at), at(now.year - 1, cfg.run_at)) if r <= now)
     if now < show_time(cfg, last) + timedelta(days=cfg.catch_up_days):
@@ -255,27 +235,24 @@ def main() -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
     cfg = Config.from_env()
-    signal.signal(signal.SIGTERM, lambda *_: _stop(cfg))
+    signal.signal(signal.SIGTERM, lambda *_: os._exit(0))  # nothing to clean up, unwinding could take longer than Docker waits
     if getattr(args, "user", None):
         cfg.users = args.user
 
     if args.cmd == "generate":
         if args.preview:
 
-            def draw(api, db) -> None:
+            def draw(api) -> None:
                 folder = args.preview / api.user.email
                 folder.mkdir(parents=True, exist_ok=True)
-                make(cfg, api, db, args.year, date.today(), folder)
+                make(cfg, api, args.year, date.today(), folder)
 
             sys.exit(0 if each_user(cfg, draw) else 1)
         ok = prepare(cfg, args.year, date.today(), args.force)
         ok = show(cfg, args.year, date.today()) and ok
         sys.exit(0 if ok else 1)
     if args.cmd == "remove":
-        with sessions(cfg) as clients:
-            for api, _ in clients:
-                log.info("%s: removed %d cards", api.user.name, remove(api, args.year))
-        return
+        sys.exit(0 if each_user(cfg, lambda api: log.info("%s: removed %d cards", api.user.name, remove(api, args.year))) else 1)
     serve(cfg)
 
 

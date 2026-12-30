@@ -1,13 +1,9 @@
-"""Everything that talks to Immich: the REST API, and (optionally) its database."""
+"""Everything that talks to Immich."""
 
 from __future__ import annotations
 
 import base64
-import contextlib
-import hashlib
-import json
 import logging
-import secrets
 import time
 import uuid
 from collections.abc import Iterator
@@ -16,20 +12,15 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import httpx
-import numpy as np
-import psycopg
 
 from .config import Config
 from .model import CARD_PREFIX, Asset, Person
 
 log = logging.getLogger("recap.immich")
 
-KEY_NAME = "Immich Recap (temporary)"
 PERMISSIONS = [
-    "user.read", "asset.read", "asset.view", "asset.statistics", "asset.upload", "asset.update", "asset.delete",
-    "album.read", "person.read", "person.statistics", "face.read",
-    "memory.read", "memory.create", "memory.update", "memory.delete", "memoryAsset.create",
-    "stack.read", "stack.create", "stack.delete",
+    "user.read", "asset.read", "asset.view", "asset.upload", "asset.delete", "album.read", "person.read", "face.read",
+    "memory.read", "memory.create", "memory.delete", "stack.create",
 ]  # fmt: skip
 
 
@@ -98,16 +89,18 @@ def to_asset(d: dict) -> Asset:
     )
 
 
-def unique(jpeg: bytes) -> bytes:
-    """Adds a random comment to a JPEG.
+def unique(data: bytes) -> bytes:
+    """Adds a random comment to a JPEG or MP4.
 
-    Immich deletes in the background. If the same picture is uploaded again in the meantime, it answers with the old copy, which then disappears.
+    Immich deletes in the background. If the same file is uploaded again in the meantime, it answers with the old copy, which then disappears.
     """
-    pos = 2
-    while jpeg[pos] == 0xFF and 0xE0 <= jpeg[pos + 1] <= 0xEF:  # JFIF and EXIF have to stay in front
-        pos += 2 + int.from_bytes(jpeg[pos + 2 : pos + 4], "big")
     note = uuid.uuid4().hex.encode()
-    return jpeg[:pos] + b"\xff\xfe" + (len(note) + 2).to_bytes(2, "big") + note + jpeg[pos:]
+    if data[4:8] == b"ftyp":
+        return data + (len(note) + 8).to_bytes(4, "big") + b"free" + note
+    pos = 2
+    while data[pos] == 0xFF and 0xE0 <= data[pos + 1] <= 0xEF:  # JFIF and EXIF have to stay in front
+        pos += 2 + int.from_bytes(data[pos + 2 : pos + 4], "big")
+    return data[:pos] + b"\xff\xfe" + (len(note) + 2).to_bytes(2, "big") + note + data[pos:]
 
 
 class Immich:
@@ -121,6 +114,9 @@ class Immich:
             timeout=httpx.Timeout(120, connect=15),
             transport=httpx.HTTPTransport(retries=3),
         )
+        granted = self.get("/api-keys/me")["permissions"]
+        if missing := [p for p in PERMISSIONS if p not in granted and "all" not in granted]:
+            raise RuntimeError(f"the API key lacks these permissions: {', '.join(missing)}")
         me = self.get("/users/me")
         self.user = User(me["id"], me["email"], me["name"] or me["email"].split("@")[0])
 
@@ -211,7 +207,8 @@ class Immich:
             "deviceAssetId": path.stem,
             "deviceId": "immich-recap",
         }
-        res = self._call("POST", "/assets", data=data, files={"assetData": (path.name, unique(path.read_bytes()), "image/jpeg")})
+        mime = "video/mp4" if path.suffix == ".mp4" else "image/jpeg"
+        res = self._call("POST", "/assets", data=data, files={"assetData": (path.name, unique(path.read_bytes()), mime)})
         return res.json()["id"]
 
     def wait_for_previews(self, ids: list[str], timeout: float = 900) -> None:
@@ -246,60 +243,6 @@ class Immich:
     def delete_cards(self, ids: list[str]) -> None:
         if ids:
             self._call("DELETE", "/assets", json={"ids": ids, "force": True})
-
-
-class Database:
-    """Optional direct access. Used to act for every user without collecting API keys, and to reuse CLIP vectors.
-
-    The only thing ever written is a short-lived row in `api_key`.
-    """
-
-    def __init__(self, cfg: Config):
-        self.conn = psycopg.connect(
-            host=cfg.db_host, port=cfg.db_port, user=cfg.db_user, password=cfg.db_password, dbname=cfg.db_name,
-            autocommit=True, connect_timeout=15,
-        )  # fmt: skip
-
-    def close(self) -> None:
-        self.conn.close()
-
-    def users(self) -> list[User]:
-        rows = self.conn.execute("""SELECT id::text, email, name FROM "user" WHERE "deletedAt" IS NULL AND status = 'active' ORDER BY email""")
-        return [User(*r) for r in rows]
-
-    @contextlib.contextmanager
-    def temporary_key(self, user: User) -> Iterator[str]:
-        # left behind by a crash; younger ones may belong to a run that is still going on
-        self.conn.execute("DELETE FROM api_key WHERE name = %s AND \"createdAt\" < now() - interval '1 day'", (KEY_NAME,))
-        token = secrets.token_hex(32)
-        row = self.conn.execute(
-            'INSERT INTO api_key (name, key, "userId", permissions) VALUES (%s, %s, %s, %s) RETURNING id',
-            (KEY_NAME, hashlib.sha256(token.encode()).digest(), user.id, PERMISSIONS),
-        ).fetchone()
-        try:
-            yield token
-        finally:
-            self.conn.execute("DELETE FROM api_key WHERE id = %s", (row[0],))
-
-    def drop_keys(self) -> None:
-        self.conn.execute("DELETE FROM api_key WHERE name = %s", (KEY_NAME,))
-
-    def clip_model(self) -> str:
-        row = self.conn.execute("SELECT value FROM system_metadata WHERE key = 'system-config'").fetchone()
-        value = row[0] if row else {}
-        value = json.loads(value) if isinstance(value, str) else value
-        return ((value.get("machineLearning") or {}).get("clip") or {}).get("modelName") or ""
-
-    def embeddings(self, ids: list[str]) -> dict[str, np.ndarray]:
-        out: dict[str, np.ndarray] = {}
-        for i in range(0, len(ids), 1000):
-            rows = self.conn.execute(
-                'SELECT "assetId"::text, embedding::text FROM smart_search WHERE "assetId" = ANY(%s::uuid[])',
-                (ids[i : i + 1000],),
-            )
-            for asset_id, vec in rows:
-                out[asset_id] = np.fromstring(vec[1:-1], sep=",", dtype=np.float32)
-        return out
 
 
 def b64(data: bytes) -> str:

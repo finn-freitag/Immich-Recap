@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
 ASSETS = Path(__file__).parent / "assets"
+ALIVE = Path(tempfile.gettempdir()) / "recap-alive"
 
 
 def _str(name: str, default: str = "") -> str:
@@ -58,27 +60,20 @@ def _json(name: str) -> dict:
 
 @dataclass
 class Config:
-    immich_url: str = "http://immich-server:2283"
-    ml_url: str = "http://immich-machine-learning:3003"
-    clip_model: str = ""
+    immich_url: str = ""
     api_keys: list[str] = field(default_factory=list)
-
-    db_host: str = "database"
-    db_port: int = 5432
-    db_user: str = "postgres"
-    db_password: str = ""
-    db_name: str = "immich"
 
     language: str = "en"
     user_languages: dict[str, str] = field(default_factory=dict)
-    users: list[str] = field(default_factory=list)
-    exclude_users: list[str] = field(default_factory=list)
+    users: list[str] = field(default_factory=list)  # command line only, empty: all keys
     exclude_album: str = "No Recap"
 
     run_at: Moment = (1, 1, 2, 0)  # month, day, hour, minute
     show_at: Moment | None = None  # None: as soon as the cards are finished
     catch_up_days: int = 14
     show_days: int = 7
+    video: bool = False
+    music: str = ""  # empty: one of the bundled tracks
     min_photos: int = 25
     max_analyze: int = 600
 
@@ -91,9 +86,9 @@ class Config:
 
     data_dir: Path = Path("/data")
 
-    @property
-    def use_db(self) -> bool:
-        return bool(self.db_password)
+    def alive(self) -> None:
+        """Tells the health check that the work is going on."""
+        ALIVE.touch()
 
     @property
     def use_ai(self) -> bool:
@@ -103,31 +98,20 @@ class Config:
         return self.user_languages.get(email.lower(), self.language)
 
     def wants_user(self, email: str) -> bool:
-        e = email.lower()
-        if self.users and e not in (u.lower() for u in self.users):
-            return False
-        return e not in (u.lower() for u in self.exclude_users)
+        return not self.users or email.lower() in (u.lower() for u in self.users)
 
     @classmethod
     def from_env(cls) -> Config:
         c = cls(
-            immich_url=_str("IMMICH_URL", cls.immich_url).rstrip("/").removesuffix("/api"),
-            ml_url=_str("IMMICH_ML_URL", cls.ml_url).rstrip("/"),
-            clip_model=_str("RECAP_CLIP_MODEL"),
-            api_keys=_list("IMMICH_API_KEYS"),
-            db_host=_str("DB_HOSTNAME", cls.db_host),
-            db_port=_int("DB_PORT", cls.db_port),
-            db_user=_str("DB_USERNAME", cls.db_user),
-            db_password=_str("DB_PASSWORD"),
-            db_name=_str("DB_DATABASE_NAME", cls.db_name),
+            immich_url=_str("IMMICH_URL").rstrip("/").removesuffix("/api"),
+            api_keys=_list("IMMICH_APIKEY") or _list("IMMICH_API_KEY") or _list("IMMICH_API_KEYS"),
             language=_str("RECAP_LANGUAGE", cls.language).lower()[:2],
-            users=_list("RECAP_USERS"),
-            exclude_users=_list("RECAP_EXCLUDE_USERS"),
             exclude_album=_str("RECAP_EXCLUDE_ALBUM", cls.exclude_album),
             run_at=_moment("RECAP_RUN_AT") or cls.run_at,
             show_at=_moment("RECAP_SHOW_AT"),
             catch_up_days=_int("RECAP_CATCH_UP_DAYS", cls.catch_up_days),
             show_days=max(1, _int("RECAP_SHOW_DAYS", cls.show_days)),
+            music=_str("RECAP_MUSIC"),
             min_photos=_int("RECAP_MIN_PHOTOS", cls.min_photos),
             max_analyze=max(50, _int("RECAP_MAX_ANALYZE", cls.max_analyze)),
             ai_url=_str("AI_BASE_URL").rstrip("/"),
@@ -145,6 +129,14 @@ class Config:
         for lang in {c.language, *c.user_languages.values()}:
             if lang not in ("en", "de"):
                 raise SystemExit(f"Unsupported language {lang!r}, available: en, de")
-        if not c.api_keys and not c.use_db:
-            raise SystemExit("Set DB_PASSWORD (recap for every user) or IMMICH_API_KEYS (one key per user).")
+        kind = _str("RECAP_FORMAT", "cards").lower()
+        if kind not in ("cards", "video"):
+            raise SystemExit(f"RECAP_FORMAT must be cards or video, not {kind!r}")
+        c.video = kind == "video"
+        if c.music and not Path(c.music).is_file():
+            raise SystemExit(f"RECAP_MUSIC: there is no file {c.music} inside the container")
+        if not c.immich_url.startswith(("http://", "https://")):
+            raise SystemExit("Set IMMICH_URL to the address of your Immich, e.g. http://192.168.1.10:2283")
+        if not c.api_keys:
+            raise SystemExit("Set IMMICH_APIKEY to an API key from Immich (Account Settings > API Keys), or several separated by commas, one per user.")
         return c

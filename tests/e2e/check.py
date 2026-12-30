@@ -1,4 +1,4 @@
-"""Fills a fresh Immich with generated pictures of two users, or checks the recap. usage: check.py fill|verify|gone"""
+"""Fills a fresh Immich with generated pictures of two users, or checks the recap. usage: check.py fill|keys|verify|video|gone"""
 
 import io
 import sys
@@ -8,6 +8,8 @@ from datetime import datetime, timedelta
 import httpx
 import numpy as np
 from PIL import Image
+
+from recap.immich import PERMISSIONS
 
 YEAR = 2025
 api = httpx.Client(base_url="http://127.0.0.1:2283/api", timeout=60)
@@ -80,19 +82,30 @@ def recap(headers: dict) -> list[dict]:
     return [m for m in api.get("/memories", headers=headers).json() if m["data"]["year"] == YEAR and m["isSaved"]]
 
 
-def verify() -> None:
+def keys() -> None:
+    """One key per user with exactly the documented permissions."""
+    made = [api.post("/api-keys", headers=login(u), json={"name": "Recap", "permissions": PERMISSIONS}) for u in ("ada", "bob")]
+    print("IMMICH_APIKEY=" + ",".join(r.raise_for_status().json()["secret"] for r in made))
+
+
+def verify(video: bool = False) -> None:
     for user in ("ada", "bob"):
         headers = login(user)
         found = recap(headers)
         assert len(found) == 1, f"{user}: {len(found)} recaps"
-        names = [a["originalFileName"] for a in found[0]["assets"]]
-        assert len(names) >= 6 and names == sorted(names) and "cover" in names[0] and "summary" in names[-1], names
+        assets = found[0]["assets"]
+        names = [a["originalFileName"] for a in assets]
+        assert names == sorted(names) and "summary" in names[-1], names
+        if video:
+            assert [a["type"] for a in assets] == ["VIDEO", "IMAGE"] and "film" in names[0], names
+            assert {a["localDateTime"][:10] for a in assets} == {f"{YEAR}-12-31"}, [a["localDateTime"] for a in assets]
+        else:
+            assert len(names) >= 6 and "cover" in names[0], names
+            texts = [api.get(f"/assets/{a['id']}", headers=headers).json()["exifInfo"]["description"] for a in assets]
+            assert any("Portugal" in t for t in texts) == (user == "ada"), texts
         stacks = api.get("/stacks", headers=headers).json()
-        assert [len(s["assets"]) for s in stacks] == [len(names)], "cards are not stacked"
-        assert not [k for k in api.get("/api-keys", headers=headers).json() if "Recap" in k["name"]], "temporary key left behind"
-        texts = [api.get(f"/assets/{a['id']}", headers=headers).json()["exifInfo"]["description"] for a in found[0]["assets"]]
-        assert any("Portugal" in t for t in texts) == (user == "ada"), texts
-        print(user, len(names), "cards")
+        assert [len(s["assets"]) for s in stacks] == [len(names)], "not stacked"
+        print(user, names)
 
 
 def gone() -> None:
@@ -103,5 +116,5 @@ def gone() -> None:
         assert not left["assets"]["items"]
 
 
-{"fill": fill, "verify": verify, "gone": gone}[sys.argv[1]]()
-print("ok")
+commands = {"fill": fill, "keys": keys, "verify": verify, "video": lambda: verify(video=True), "gone": gone}
+commands[sys.argv[1]]()

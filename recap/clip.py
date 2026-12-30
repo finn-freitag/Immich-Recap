@@ -1,19 +1,27 @@
-"""Zero-shot scoring of pictures with the CLIP model Immich is configured to use."""
+"""Tells what a picture shows and how appealing it is, by comparing it with descriptions (SigLIP 2, zero-shot).
+
+The image has only the picture half of the model on board. The vectors of the descriptions never change, so
+`tools/build_concepts.py` calculates them once.
+"""
 
 from __future__ import annotations
 
-import json
+import io
 import logging
+import os
+from pathlib import Path
 
-import httpx
 import numpy as np
+from PIL import Image
 
-from .concepts import BEAUTY, CONCEPTS, GROUP_KEYS, WEATHER
+from .concepts import BEAUTY, CONCEPTS, GROUP_KEYS, WEATHER, Concept
+from .config import ASSETS
 from .model import Asset
 
 log = logging.getLogger("recap.clip")
 
-DEFAULT_MODELS = {512: "ViT-B-32__openai", 768: "ViT-B-16-SigLIP2__webli"}
+MODEL = Path(os.environ.get("CLIP_MODEL_PATH", "/opt/models/siglip2.onnx"))
+DIM = 768
 
 
 def _unit(m: np.ndarray) -> np.ndarray:
@@ -28,49 +36,46 @@ def percentile(values: np.ndarray) -> np.ndarray:
     return order / (len(values) - 1)
 
 
-class ClipServer:
-    def __init__(self, url: str, model: str):
-        self.model = model
-        self.http = httpx.Client(base_url=url, timeout=httpx.Timeout(300, connect=5))
-        self._text: dict[str, np.ndarray] = {}
+def phrases(c: Concept) -> list[str]:
+    return [f"a photo of {p}" if p[:2] in ("a ", "an") else p for p in c.prompts]
 
-    def available(self) -> bool:
-        try:
-            return self.http.get("/ping").is_success
-        except httpx.HTTPError:
-            return False
 
-    def _predict(self, kind: str, options: dict, **kw) -> np.ndarray:
-        entry = {"clip": {kind: {"modelName": self.model, "options": options}}}
-        r = self.http.post("/predict", data={"entries": json.dumps(entry), **kw.pop("data", {})}, **kw)
-        r.raise_for_status()
-        vec = r.json()["clip"]
-        return np.asarray(json.loads(vec) if isinstance(vec, str) else vec, dtype=np.float32)
+def all_texts() -> list[str]:
+    return sorted({t for c in CONCEPTS for t in phrases(c)} | {t for pair in BEAUTY + WEATHER for t in pair})
+
+
+class Clip:
+    def __init__(self):
+        with np.load(ASSETS / "models" / "concepts.npz") as f:
+            self._text = dict(zip(f["texts"].tolist(), _unit(f["vectors"].astype(np.float32)), strict=True))
+        self._session = None
 
     def text(self, prompt: str) -> np.ndarray:
-        if prompt not in self._text:
-            self._text[prompt] = _unit(self._predict("textual", {"language": "en"}, data={"text": prompt}))
         return self._text[prompt]
 
-    def image(self, jpeg: bytes) -> np.ndarray:
-        return self._predict("visual", {}, files={"image": ("image.jpg", jpeg)})
+    def concept(self, c: Concept) -> np.ndarray:
+        """Average over several phrasings."""
+        return _unit(np.mean([self.text(p) for p in phrases(c)], axis=0))
 
-    def prompts(self, prompts: tuple[str, ...]) -> np.ndarray:
-        """Ensemble of several phrasings."""
-        return _unit(np.mean([self.text(p) for p in prompts], axis=0))
+    def image(self, picture: bytes) -> np.ndarray:
+        if self._session is None:
+            import onnxruntime
+
+            onnxruntime.set_default_logger_severity(3)
+            self._session = onnxruntime.InferenceSession(str(MODEL), providers=["CPUExecutionProvider"])
+        img = Image.open(io.BytesIO(picture)).convert("RGB").resize((224, 224), Image.Resampling.BICUBIC)
+        x = (np.asarray(img, dtype=np.float32) / 127.5 - 1).transpose(2, 0, 1)[None]
+        return self._session.run(None, {self._session.get_inputs()[0].name: x})[0][0]
 
 
-def score(assets: list[Asset], vectors: dict[str, np.ndarray], clip: ClipServer) -> None:
+def score(assets: list[Asset], vectors: dict[str, np.ndarray], clip: Clip) -> None:
     """Fills concept, junk, beauty, weather, selfie and group on every asset that has a vector."""
     known = [a for a in assets if a.id in vectors]
     if not known:
         return
     x = _unit(np.stack([vectors[a.id] for a in known]))
 
-    names = np.stack([clip.prompts(tuple(f"a photo of {p}" if p[:2] in ("a ", "an") else p for p in c.prompts)) for c in CONCEPTS])
-    if names.shape[1] != x.shape[1]:
-        log.warning("CLIP model %s does not match the vectors in Immich, set RECAP_CLIP_MODEL", clip.model)
-        return
+    names = np.stack([clip.concept(c) for c in CONCEPTS])
     logits = 100 * x @ names.T
     p = np.exp(logits - logits.max(axis=1, keepdims=True))
     p /= p.sum(axis=1, keepdims=True)

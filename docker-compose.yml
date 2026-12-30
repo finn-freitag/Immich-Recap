@@ -1,16 +1,12 @@
-# Add this service to the docker-compose.yml of your Immich installation.
 services:
   immich-recap:
     container_name: immich_recap
     image: ghcr.io/finn-freitag/immich-recap:latest
     restart: unless-stopped
     env_file:
-      - .env # the .env of Immich; it already contains the database password
+      - .env
     volumes:
       - recap-data:/data
-    depends_on:
-      - immich-server
-      - database
 
 volumes:
   recap-data:

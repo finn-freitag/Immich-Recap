@@ -16,4 +16,11 @@ services:
     image: ghcr.io/immich-app/immich-machine-learning:${IMMICH_VERSION}
   immich-recap:
     image: immich-recap:ci
-    environment: {DB_PASSWORD: e2e, TZ: Europe/Berlin}
+    environment:
+      IMMICH_URL: http://immich-server:2283
+      IMMICH_APIKEY: ${IMMICH_APIKEY:-}
+      RECAP_FORMAT: ${RECAP_FORMAT:-cards}
+      TZ: Europe/Berlin
+    volumes: ["recap-data:/data"]
+volumes:
+  recap-data:

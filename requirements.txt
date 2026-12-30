@@ -1,10 +1,10 @@
 babel==2.19.0
 httpx==0.29.0
+imageio-ffmpeg==0.8.2
 Jinja2==3.1.6
 mediapipe==1.5.0
 numpy==2.6.0
+onnxruntime==1.32.0
 opencv-contrib-python==5.1.0.95
 pillow==13.0.0
 playwright==1.66.1
-psycopg==3.3.11
-psycopg-binary==3.3.11

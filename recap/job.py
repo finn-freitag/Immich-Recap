@@ -6,19 +6,20 @@ import logging
 import tempfile
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date
 from pathlib import Path
 
 import numpy as np
 
 from .ai import Judge
-from .clip import DEFAULT_MODELS, ClipServer
+from .clip import DIM, MODEL, Clip
 from .clip import score as clip_score
 from .config import Config
+from .film import film
 from .i18n import Texts
-from .immich import Database, Immich
-from .model import Asset
+from .immich import Immich
+from .model import CARD_PREFIX, Asset
 from .render import Renderer, card_day, card_time, month_colors, thumbnail
 from .select import Selector
 from .stats import compute
@@ -26,75 +27,73 @@ from .story import Story
 
 log = logging.getLogger("recap")
 
-SAMPLE = 1500  # without database access, at most this many pictures are sent through the CLIP model
+
+def sessions(cfg: Config) -> Iterator[Immich | None]:
+    """An API client for every key, None for a key that does not work."""
+    seen = set()
+    for i, key in enumerate(cfg.api_keys, 1):
+        try:
+            api = Immich(cfg, key)
+        except Exception as e:
+            log.error("API key %d of %d does not work: %s", i, len(cfg.api_keys), e)
+            yield None
+            continue
+        try:
+            if cfg.wants_user(api.user.email) and api.user.id not in seen:
+                seen.add(api.user.id)
+                yield api
+        finally:
+            api.close()
 
 
-@contextmanager
-def sessions(cfg: Config) -> Iterator[Iterator[tuple[Immich, Database | None]]]:
-    """Yields an API client for every user who should get a recap."""
-    db = Database(cfg) if cfg.use_db else None
-
-    def clients():
-        if cfg.api_keys:
-            for key in cfg.api_keys:
-                api = Immich(cfg, key)
-                try:
-                    if cfg.wants_user(api.user.email):
-                        yield api, db
-                finally:
-                    api.close()
-            return
-        for user in db.users():
-            if not cfg.wants_user(user.email):
-                continue
-            with db.temporary_key(user) as key:
-                api = Immich(cfg, key)
-                try:
-                    yield api, db
-                finally:
-                    api.close()
-
+def _vectors(cfg: Config, api: Immich, photos: list[Asset], clip: Clip) -> dict[str, np.ndarray]:
+    """What the pictures look like to the model. Kept in the data folder, because this is the slowest part of a run."""
+    path = cfg.data_dir / "vectors" / f"{api.user.id}.npz"
+    known: dict[str, np.ndarray] = {}
     try:
-        yield clients()
-    finally:
-        if db:
-            db.close()
+        with np.load(path) as f:
+            known = dict(zip(f["ids"].tolist(), f["vectors"], strict=True))
+    except (OSError, ValueError, KeyError):
+        pass
+    vectors = {a.id: known[a.id] for a in photos if a.id in known}
+    todo = [a for a in photos if a.id not in vectors]
 
+    def save() -> None:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            with tmp.open("wb") as f:
+                np.savez(f, ids=np.array(list(vectors)), vectors=np.array(list(vectors.values()), dtype=np.float16).reshape(-1, DIM))
+            tmp.replace(path)
+        except OSError as e:
+            log.warning("Cannot write %s: %s", path, e)
 
-def _vectors(cfg: Config, api: Immich, db: Database | None, photos: list[Asset], previous: list[Asset], workdir: Path):
-    """CLIP vectors from the database where possible, otherwise calculated by Immich's machine learning container."""
-    vectors: dict[str, np.ndarray] = {}
-    model = cfg.clip_model
-    if db:
-        vectors = db.embeddings([a.id for a in photos + previous])
-        model = model or db.clip_model()
-        if vectors and not model:
-            model = DEFAULT_MODELS.get(len(next(iter(vectors.values()))), "")
-    clip = ClipServer(cfg.ml_url, model or DEFAULT_MODELS[768])
-    if not clip.available():
-        log.warning("Immich machine learning is not reachable at %s: no themes, simpler photo selection", cfg.ml_url)
-        return
-    if len([a for a in photos if a.id in vectors]) < 0.5 * len(photos):
-        step = max(1.0, len(photos) / SAMPLE)
-        sample = [photos[int(i * step)] for i in range(int(len(photos) / step))]
-        sample += [a for a in photos if a.favorite]
-        log.info("Calculating CLIP vectors for %d pictures", len(sample))
-        vectors = {}
-        for a in {a.id: a for a in sample}.values():
-            try:
-                vectors[a.id] = clip.image(api.image(a.id))
-            except Exception as e:
-                log.debug("no vector for %s: %s", a.name, e)
-        previous = []
-    try:
-        clip_score(photos, vectors, clip)
-        clip_score(previous, vectors, clip)
-    except Exception as e:
-        log.warning("CLIP scoring failed (%s), continuing without themes", e)
+    def load(a: Asset) -> bytes | None:
+        try:
+            return api.image(a.id, "thumbnail")
+        except Exception as e:
+            log.debug("no thumbnail of %s: %s", a.name, e)
+            return None
+
+    if todo:
+        log.info("%s: looking at %d pictures", api.user.name, len(todo))
+    with ThreadPoolExecutor(4) as pool:
+        for start in range(0, len(todo), 200):
+            part = todo[start : start + 200]
+            for a, picture in zip(part, pool.map(load, part), strict=True):
+                try:
+                    if picture:
+                        vectors[a.id] = clip.image(picture)
+                except OSError as e:  # not a picture
+                    log.debug("cannot read %s: %s", a.name, e)
+            save()
+            cfg.alive()
+            if start + 200 < len(todo):
+                log.info("%s: %d of %d", api.user.name, start + 200, len(todo))
     return vectors
 
 
-def make(cfg: Config, api: Immich, db: Database | None, year: int, first: date, out: Path) -> bool:
+def make(cfg: Config, api: Immich, year: int, first: date, out: Path) -> bool:
     """Renders the cards of one user, shown from the day `first`, into `out`. False if there are too few pictures."""
     started = time.time()
     lang = cfg.language_for(api.user.email)
@@ -119,7 +118,15 @@ def make(cfg: Config, api: Immich, db: Database | None, year: int, first: date, 
         workdir = Path(tmp)
         photos = [a for a in assets if not a.video]
         previous = [a for a in before if not a.video and a.own]
-        vectors = _vectors(cfg, api, db, photos, previous, workdir) or {}
+        vectors: dict[str, np.ndarray] = {}
+        if MODEL.exists():
+            clip = Clip()
+            vectors = _vectors(cfg, api, photos + previous, clip)
+            clip_score(photos, vectors, clip)
+            clip_score(previous, vectors, clip)
+            del clip  # half a gigabyte
+        else:
+            log.warning("%s is missing: no themes, simpler photo selection", MODEL)
         stats = compute(year, assets, everything, until)
         stats_before = compute(year - 1, before, everything) if len(previous) >= cfg.min_photos else None
 
@@ -130,7 +137,13 @@ def make(cfg: Config, api: Immich, db: Database | None, year: int, first: date, 
         story = Story(api, stats, stats_before, own, previous, people, selector, Texts(lang), colors)
         cards = story.build()
         log.info("%s: drawing %d cards", api.user.name, len(cards))
-        Renderer(year, lang, selector, api, colors, out, card_day(year, first)).run(cards)
+        day = card_day(year, first)
+        drawn = Renderer(year, lang, selector, api, colors, out, day).run(cards)
+        if cfg.video:
+            log.info("%s: making the video", api.user.name)
+            film(drawn, out / f"{CARD_PREFIX}{year}-00-film.mp4", cfg.music, year, card_time(day, 0))
+            for path in drawn[:-1]:  # the summary stays as a picture to share
+                path.unlink()
     log.info("%s: finished after %d s", api.user.name, time.time() - started)
     return True
 

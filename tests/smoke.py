@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import cv2
 import numpy as np
 
+from recap.clip import Clip
 from recap.model import Asset
 from recap.quality import analyse
 from recap.render import Renderer
@@ -27,4 +28,5 @@ with tempfile.TemporaryDirectory() as tmp:
     Renderer(2026, "en", selector, None, [(0.7, 0.1, 30 * i) for i in range(12)], folder).run([card])
     out = cv2.imread(str(next(folder.glob("*.jpg"))))
     assert out.shape == (2560, 1440, 3) and out.std() > 20
+assert Clip().image(jpeg).shape == (768,)
 print("ok")

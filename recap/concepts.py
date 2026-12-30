@@ -1,4 +1,4 @@
-"""Zero-shot vocabulary for the CLIP vectors Immich already computes.
+"""What the tool can recognise in pictures. Run tools/build_concepts.py after changing any text.
 
 Every picture is assigned to its best matching concept, so the list also needs plain everyday subjects:
 they keep "sunset" from swallowing everything that is merely orange.

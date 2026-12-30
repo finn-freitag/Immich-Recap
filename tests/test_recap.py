@@ -1,12 +1,16 @@
 import io
 from datetime import date, datetime
+from types import SimpleNamespace
 
+import cv2
 import numpy as np
 import pytest
 from PIL import Image
 
+from recap import film
 from recap.__main__ import Pending, State, next_run, recap_year, show_time
 from recap.ai import parse
+from recap.clip import Clip, all_texts
 from recap.config import Config
 from recap.i18n import Texts
 from recap.immich import parse_seconds, to_asset, unique
@@ -234,24 +238,86 @@ def test_state_and_pending_cards_survive_a_restart(tmp_path):
     cfg = Config(data_dir=tmp_path)
     State(cfg).add(2026, "u")
     assert State(cfg).has(2026, "u") and not State(cfg).has(2025, "u")
-    (Pending(cfg, 2026).start("u") / "1.jpg").touch()
+    (Pending(cfg, 2026).start("u") / "immich-recap-2026-01-cover.jpg").touch()
     assert Pending(cfg, 2026).cards("u") == []  # interrupted while drawing
     Pending(cfg, 2026).finish("u")
     assert len(Pending(cfg, 2026).cards("u")) == 1
 
 
 def test_config(monkeypatch):
-    monkeypatch.setenv("DB_PASSWORD", "x")
     monkeypatch.setenv("IMMICH_URL", "http://immich:2283/api/")
+    monkeypatch.setenv("IMMICH_APIKEY", "a, b")
     monkeypatch.setenv("RECAP_USER_LANGUAGES", "Max@example.com:de")
     c = Config.from_env()
     assert c.immich_url == "http://immich:2283" and c.language_for("max@example.com") == "de" and c.language_for("a@b.c") == "en"
+    assert c.api_keys == ["a", "b"] and not c.video
     assert c.run_at == (1, 1, 2, 0) and c.show_at is None
     monkeypatch.setenv("RECAP_SHOW_AT", "01-01 08:30")
-    assert Config.from_env().show_at == (1, 1, 8, 30)
-    monkeypatch.setenv("RECAP_RUN_AT", "2 Uhr")
-    with pytest.raises(SystemExit):
+    monkeypatch.setenv("RECAP_FORMAT", "Video")
+    assert Config.from_env().show_at == (1, 1, 8, 30) and Config.from_env().video
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [("RECAP_RUN_AT", "2 Uhr"), ("RECAP_FORMAT", "gif"), ("IMMICH_URL", ""), ("IMMICH_URL", "immich:2283"), ("IMMICH_APIKEY", ""), ("RECAP_MUSIC", "/no.mp3")],
+)
+def test_wrong_settings_are_explained(monkeypatch, name, value):
+    monkeypatch.setenv("IMMICH_URL", "http://immich:2283")
+    monkeypatch.setenv("IMMICH_APIKEY", "a")
+    monkeypatch.setenv(name, value)
+    with pytest.raises(SystemExit, match=name):
         Config.from_env()
+
+
+def test_one_broken_key_does_not_affect_the_others(monkeypatch):
+    import recap.job as job
+    from recap.__main__ import each_user
+
+    class Fake:
+        def __init__(self, cfg, key):
+            if key == "bad":
+                raise RuntimeError("the API key lacks these permissions: asset.read")
+            self.user = SimpleNamespace(id=key, email=f"{key}@x", name=key)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(job, "Immich", Fake)
+    names = []
+    assert not each_user(Config(api_keys=["bad", "anna", "anna", "ben"]), lambda api: names.append(api.user.name))
+    assert names == ["anna", "ben"]
+
+
+def test_every_description_has_a_vector():
+    clip = Clip()
+    assert all(clip.text(t).shape == (768,) for t in all_texts())
+
+
+@pytest.mark.parametrize(("bpm", "first"), [(92, 0.21), (120, 0.4), (128.5, 0.1)])
+def test_beat(bpm, first):
+    n = film.RATE * 40
+    pcm = np.random.default_rng(0).normal(0, 0.002, n).astype(np.float32)
+    for t in np.arange(first, 39, 60 / bpm):
+        i = int(t * film.RATE)
+        pcm[i : i + 600] += np.sin(np.arange(600) * 0.3) * np.exp(-np.arange(600) / 150)
+    beat, phase = film.find_beat(pcm)
+    assert 60 / beat == pytest.approx(bpm, abs=0.3) and phase == pytest.approx(first, abs=0.03)
+
+
+def test_film(tmp_path):
+    cards = []
+    for i, (kind, color) in enumerate((("cover", "red"), ("collage", "green"), ("summary", "blue")), 1):
+        cards.append(tmp_path / f"immich-recap-2026-{i:02}-{kind}.jpg")
+        Image.new("RGB", (1440, 2560), color).save(cards[-1])
+    out = tmp_path / "film.mp4"
+    film.film(cards, out, "", 2026, datetime(2026, 12, 31, 23, 50))
+    video = cv2.VideoCapture(str(out))
+    n = int(video.get(cv2.CAP_PROP_FRAME_COUNT))
+    assert 9 < n / 30 < 18 and video.get(cv2.CAP_PROP_FRAME_WIDTH) == 1080
+    assert video.read()[1].mean(axis=(0, 1)).argmax() == 2  # BGR: red at first
+    video.set(cv2.CAP_PROP_POS_FRAMES, n - 5)
+    assert video.read()[1].mean(axis=(0, 1)).argmax() == 0
+    assert unique(out.read_bytes()) != unique(out.read_bytes())
 
 
 def test_single_photo_never_cuts_people_off():
