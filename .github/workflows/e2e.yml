@@ -35,6 +35,13 @@ jobs:
           tags: immich-recap:ci
           cache-from: type=gha
       - run: pip install httpx numpy pillow
+      - name: Pull Immich, the registry sometimes limits the rate
+        run: |
+          for i in 1 2 3 4 5; do
+            docker compose pull --ignore-buildable immich-server redis database immich-machine-learning && exit 0
+            sleep $((i * 15))
+          done
+          exit 1
       - run: docker compose up -d immich-server redis database immich-machine-learning
       - run: python tests/e2e/check.py fill
       - run: docker compose run --rm immich-recap generate --year 2025
