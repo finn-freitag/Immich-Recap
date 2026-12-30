@@ -18,6 +18,7 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt pytest ruff
       - run: ruff check .
+      - run: sudo apt-get update && sudo apt-get install -y libgles2 libegl1
       - run: playwright install --with-deps --only-shell chromium
       - run: pytest -q
 

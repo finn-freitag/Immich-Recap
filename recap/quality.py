@@ -15,17 +15,16 @@ log = logging.getLogger("recap.quality")
 cv2.setNumThreads(2)
 
 _lock = threading.Lock()
-_detector = None
-_landmarker = None
+_loaded = None
 
 
 def _models():
-    global _detector, _landmarker
-    if _detector is None:
+    global _loaded
+    if _loaded is None:
         import mediapipe as mp
         from mediapipe.tasks.python import BaseOptions, vision
 
-        _detector = cv2.FaceDetectorYN.create(str(ASSETS / "models/yunet.onnx"), "", (320, 320), 0.75, 0.3, 200)
+        detector = cv2.FaceDetectorYN.create(str(ASSETS / "models/yunet.onnx"), "", (320, 320), 0.75, 0.3, 200)
         options = vision.FaceLandmarkerOptions(
             base_options=BaseOptions(model_asset_path=str(ASSETS / "models/face_landmarker.task")),
             output_face_blendshapes=True,
@@ -33,8 +32,8 @@ def _models():
             min_face_detection_confidence=0.3,
             min_face_presence_confidence=0.3,
         )
-        _landmarker = (vision.FaceLandmarker.create_from_options(options), mp)
-    return _detector, _landmarker
+        _loaded = detector, (vision.FaceLandmarker.create_from_options(options), mp)
+    return _loaded
 
 
 def decode(data: bytes) -> np.ndarray | None:

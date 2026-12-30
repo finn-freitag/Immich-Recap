@@ -257,7 +257,7 @@ class Database:
 
     @contextlib.contextmanager
     def temporary_key(self, user: User) -> Iterator[str]:
-        # left behind if the container was killed; younger ones may belong to a run that is still going on
+        # left behind by a crash; younger ones may belong to a run that is still going on
         self.conn.execute("DELETE FROM api_key WHERE name = %s AND \"createdAt\" < now() - interval '1 day'", (KEY_NAME,))
         token = secrets.token_hex(32)
         row = self.conn.execute(
@@ -268,6 +268,9 @@ class Database:
             yield token
         finally:
             self.conn.execute("DELETE FROM api_key WHERE id = %s", (row[0],))
+
+    def drop_keys(self) -> None:
+        self.conn.execute("DELETE FROM api_key WHERE name = %s", (KEY_NAME,))
 
     def clip_model(self) -> str:
         row = self.conn.execute("SELECT value FROM system_metadata WHERE key = 'system-config'").fetchone()

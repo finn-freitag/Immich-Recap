@@ -17,6 +17,7 @@ from pathlib import Path
 
 from . import __version__
 from .config import Config, Moment
+from .immich import Database
 from .job import make, publish, remove, sessions
 
 log = logging.getLogger("recap")
@@ -150,7 +151,28 @@ def _wait_until(when: datetime) -> None:
         time.sleep(min(30, left))
 
 
+def _stop(cfg: Config) -> None:
+    """Container is being stopped. Unwinding a run can take longer than Docker waits, so clean up and leave at once."""
+    try:
+        forget_keys(cfg)
+    finally:
+        os._exit(0)
+
+
+def forget_keys(cfg: Config) -> None:
+    """Removes temporary API keys, also those of a run that was killed."""
+    if not cfg.use_db:
+        return
+    try:
+        db = Database(cfg)
+        db.drop_keys()
+        db.close()
+    except Exception as e:
+        log.warning("Cannot check for left-over API keys: %s", str(e).splitlines()[0])
+
+
 def _try(what: Callable[..., bool], *args) -> bool:
+    ALIVE.touch()
     try:
         return what(*args)
     except Exception as e:  # e.g. Immich or its database is down for a backup
@@ -178,6 +200,8 @@ def yearly(cfg: Config, run: datetime) -> bool:
 
 
 def serve(cfg: Config) -> None:
+    ALIVE.touch()
+    forget_keys(cfg)
     now = datetime.now()
     last = next(r for r in (at(now.year, cfg.run_at), at(now.year - 1, cfg.run_at)) if r <= now)
     if now < show_time(cfg, last) + timedelta(days=cfg.catch_up_days):
@@ -214,8 +238,8 @@ def main() -> None:
     logging.basicConfig(level=level, format="%(asctime)s %(levelname)-7s %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # runs the cleanup of temporary API keys
     cfg = Config.from_env()
+    signal.signal(signal.SIGTERM, lambda *_: _stop(cfg))
     if getattr(args, "user", None):
         cfg.users = args.user
 
