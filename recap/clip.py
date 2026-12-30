@@ -20,7 +20,7 @@ from .model import Asset
 
 log = logging.getLogger("recap.clip")
 
-MODEL = Path(os.environ.get("CLIP_MODEL_PATH", "/opt/models/siglip2.onnx"))
+MODEL = Path(os.environ.get("CLIP_MODEL_PATH", "/opt/siglip2.onnx"))
 DIM = 768
 
 

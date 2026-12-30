@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date
 from pathlib import Path
 
+import httpx
 import numpy as np
 
 from .ai import Judge
@@ -34,8 +35,12 @@ def sessions(cfg: Config) -> Iterator[Immich | None]:
     for i, key in enumerate(cfg.api_keys, 1):
         try:
             api = Immich(cfg, key)
+        except httpx.HTTPError as e:
+            log.error("Cannot reach Immich at %s: %s", cfg.immich_url, e)
+            yield None
+            continue
         except Exception as e:
-            log.error("API key %d of %d does not work: %s", i, len(cfg.api_keys), e)
+            log.error("API key %d of %d does not work: %s", i, len(cfg.api_keys), "Immich does not know it" if "-> 401" in str(e) else e)
             yield None
             continue
         try:
