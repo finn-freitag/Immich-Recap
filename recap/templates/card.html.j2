@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="{{ lang }}">
+<meta charset="utf-8">
+<style>
+@font-face { font-family: Bricolage; src: url("{{ assets }}/fonts/BricolageGrotesque.ttf"); font-weight: 200 800; font-stretch: 75% 100%; }
+* { box-sizing: border-box; margin: 0; }
+html, body { width: 1080px; height: 1920px; overflow: hidden; }
+body {
+  --h: {{ card.hue|round(1) }};
+  --ground: oklch(0.25 0.055 var(--h)); --ink: oklch(0.965 0.014 var(--h)); --soft: oklch(0.80 0.045 var(--h));
+  --line: oklch(0.38 0.06 var(--h)); --accent: oklch(0.83 0.14 var(--h));
+  background: var(--ground); color: var(--ink); position: relative;
+  font-family: Bricolage, "Noto Sans", "Droid Sans Fallback", "Noto Color Emoji", sans-serif; font-optical-sizing: auto;
+  font-size: 44px; line-height: 1.3; -webkit-font-smoothing: antialiased;
+}
+body.bright { --ground: oklch(0.82 0.125 var(--h)); --ink: oklch(0.23 0.055 var(--h)); --soft: oklch(0.36 0.07 var(--h)); --line: oklch(0.70 0.12 var(--h)); --accent: oklch(0.42 0.14 var(--h)); }
+body.neutral { --ground: oklch(0.225 0.018 var(--h)); --line: oklch(0.36 0.03 var(--h)); }
+body.pale { --ground: oklch(0.945 0.028 var(--h)); --ink: oklch(0.24 0.05 var(--h)); --soft: oklch(0.44 0.06 var(--h)); --line: oklch(0.86 0.045 var(--h)); --accent: oklch(0.56 0.17 var(--h)); }
+h1 { font-size: 104px; line-height: .98; font-weight: 700; font-stretch: 82%; letter-spacing: -.022em; text-wrap: balance; overflow-wrap: break-word; }
+h1.long { font-size: 86px; }
+.big { font-size: 400px; line-height: .8; font-weight: 800; font-stretch: 75%; letter-spacing: -.045em; font-variant-numeric: lining-nums; white-space: nowrap; }
+p { color: var(--soft); text-wrap: pretty; }
+p.lead { color: var(--ink); }
+img { display: block; }
+.abs { position: absolute; }
+.pad { position: absolute; left: 84px; right: 84px; top: 150px; bottom: 220px; display: flex; flex-direction: column; }
+.tile { position: absolute; overflow: hidden; background: var(--line); }
+.tile img { width: 100%; height: 100%; object-fit: cover; }
+
+/* the year as twelve colours, taken from the pictures of each month */
+.strip { position: absolute; left: 84px; right: 84px; bottom: 112px; height: 34px; display: flex; align-items: flex-end; gap: 6px; }
+.strip i { flex: 1; height: 10px; border-radius: 2px; opacity: .5; }
+.strip i.on { height: 34px; opacity: 1; }
+.over .strip i { opacity: .85; }
+.bright .strip i, .pale .strip i { filter: brightness(.68) saturate(1.25); opacity: .45; }
+.bright .strip i.on, .pale .strip i.on { opacity: 1; }
+
+/* cover */
+.digits { position: absolute; left: 40px; right: 40px; top: 130px; display: grid; grid-template-columns: 1fr 1fr; row-gap: 0; }
+.digits b { font-size: 1010px; line-height: 720px; height: 740px; font-weight: 800; font-stretch: 75%; letter-spacing: 0; text-align: center; color: transparent; -webkit-background-clip: text; background-clip: text; background-size: cover; background-repeat: no-repeat; }
+
+.mosaic { position: absolute; left: 0; top: 0; width: 1080px; height: 990px; display: grid; gap: 4px; overflow: hidden; }
+.mosaic img { width: 100%; height: 100%; object-fit: cover; }
+
+.bars { display: grid; grid-template-columns: 130px 1fr; row-gap: 0; align-items: center; flex: 1; align-content: space-between; margin-top: 70px; }
+.bars span { font-size: 40px; color: var(--soft); }
+.bars div { display: flex; align-items: center; gap: 20px; font-size: 40px; color: var(--soft); font-variant-numeric: tabular-nums; }
+.bars u { display: block; height: 72px; min-width: 6px; border-radius: 0 6px 6px 0; }
+.bars .top, .bars .top + div { color: var(--ink); font-weight: 700; }
+
+.places { display: grid; gap: 34px; margin-top: auto; }
+.places > div { display: grid; grid-template-columns: auto 1fr auto; column-gap: 34px; align-items: center; }
+.places img { width: 132px; height: 99px; object-fit: cover; border-radius: 8px; box-shadow: 0 0 0 2px oklch(0 0 0 / .12); }
+.places strong { font-size: 60px; line-height: 1.05; font-weight: 700; font-stretch: 85%; overflow-wrap: anywhere; }
+.places span { text-align: right; font-size: 38px; line-height: 1.25; color: var(--soft); white-space: nowrap; }
+
+.friends { display: grid; grid-template-columns: 1fr 1fr; gap: 48px 40px; margin-top: 64px; }
+.friends img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 28px; }
+.friends strong, .bdays strong { display: block; font-size: 58px; line-height: 1.1; font-weight: 700; font-stretch: 85%; margin-top: 22px; overflow: hidden; text-overflow: ellipsis; }
+.friends span, .bdays span { display: block; font-size: 36px; line-height: 1.3; color: var(--soft); }
+.friends.n1 { grid-template-columns: 1fr; }
+.friends.n3 > :first-child { grid-column: span 2; display: grid; grid-template-columns: 1fr 1fr; gap: 40px; align-items: end; }
+
+.bdays { display: grid; gap: 44px; margin-top: 70px; }
+.bdays > div { display: grid; grid-template-columns: 262px 1fr; gap: 44px; align-items: center; }
+.bdays img { width: 262px; height: 262px; border-radius: 28px; object-fit: cover; }
+.bdays strong { margin: 0; }
+.bdays.few { gap: 60px; } .bdays.few > div { grid-template-columns: 400px 1fr; } .bdays.few img { width: 400px; height: 400px; }
+
+.year { display: grid; grid-template-columns: 52px 1fr; row-gap: 11px; align-items: center; margin-top: auto; }
+.year span { font-size: 32px; line-height: 1; color: var(--soft); }
+.year div { display: grid; grid-template-columns: repeat(31, 1fr); gap: 4px; }
+.year i { height: 46px; border-radius: 4px; background: var(--line); }
+.year i.day { background: var(--soft); }
+.year i.hit { background: var(--accent); opacity: 1 !important; }
+
+.hours { display: flex; align-items: flex-end; gap: 6px; height: 760px; margin-top: auto; border-bottom: 3px solid var(--line); }
+.hours i { flex: 1; border-radius: 6px 6px 0 0; background: var(--line); min-height: 4px; }
+.hours i.hit { background: var(--accent); }
+.ticks { display: flex; justify-content: space-between; font-size: 36px; color: var(--soft); margin-top: 16px; font-variant-numeric: tabular-nums; }
+
+.cams { display: grid; gap: 34px; }
+.cams div { display: grid; grid-template-columns: 1fr auto; font-size: 44px; }
+.cams u { grid-column: 1 / -1; display: block; height: 16px; border-radius: 0 6px 6px 0; background: var(--soft); margin-top: 12px; min-width: 6px; }
+
+.cmp { display: grid; gap: 58px; margin-top: 76px; }
+.cmp > div { display: grid; grid-template-columns: 1fr auto; align-items: end; }
+.cmp em { font-style: normal; font-size: 46px; color: var(--ink); }
+.cmp strong { font-size: 96px; line-height: .9; font-weight: 800; font-stretch: 78%; letter-spacing: -.02em; }
+.cmp section { grid-column: 1 / -1; display: grid; grid-template-columns: 100px 1fr; row-gap: 8px; align-items: center; margin-top: 22px; font-size: 34px; color: var(--soft); }
+.cmp section div { display: flex; align-items: center; gap: 16px; }
+.cmp u { display: block; height: 30px; min-width: 6px; border-radius: 0 6px 6px 0; background: var(--line); }
+.cmp u.now { background: var(--accent); }
+
+.facts { display: grid; grid-template-columns: auto auto auto; justify-content: space-between; gap: 40px 50px; }
+.facts strong { display: block; font-size: 124px; line-height: .92; font-weight: 800; font-stretch: 76%; letter-spacing: -.03em; }
+.facts span { font-size: 36px; color: var(--soft); }
+.details { display: grid; grid-template-columns: auto 1fr; gap: 8px 40px; font-size: 40px; line-height: 1.25; }
+.details dt { color: var(--soft); } .details dd { margin: 0; font-weight: 600; }
+.flags { display: flex; gap: 14px; } .flags img { width: 76px; height: 57px; object-fit: cover; border-radius: 6px; }
+</style>
+
+{% macro strip() %}
+<div class="strip">{% for c in colors %}<i {% if loop.index in card.months %}class="on"{% endif %} style="background: {{ c }}"></i>{% endfor %}</div>
+{% endmacro %}
+
+{% macro title(text) %}<h1 {% if text|length > 34 %}class="long"{% endif %}>{{ text }}</h1>{% endmacro %}
+
+{% macro tiles(items, left, top) %}
+{% for t in items %}<div class="tile" style="left:{{ (left + t.x)|round(1) }}px; top:{{ (top + t.y)|round(1) }}px; width:{{ t.w|round(1) }}px; height:{{ t.h|round(1) }}px"><img src="{{ pic(t.asset) }}" style="object-position: {{ t.position }}"></div>{% endfor %}
+{% endmacro %}
+
+{% set d = card.data %}
+{# yellow and brown turn to mud on dark ground, so warm cards get the bright version of their colour #}
+{% set warm = 40 < card.hue < 125 %}
+{% set ground = 'bright' if warm else '' %}
+{% set quiet = 'neutral' if warm else '' %}
+{% if card.kind == "cover" %}
+<body class="{{ quiet }}">
+<div class="digits">{% for digit, a in d.digits %}<b style="background-image: url('{{ pic(a) }}'); background-position: {{ crop(a, 0.68) }}">{{ digit }}</b>{% endfor %}</div>
+<h1 class="abs" style="left:84px; right:84px; bottom:200px; font-size: 92px">{{ d.title }}</h1>
+
+{% elif card.kind == "numbers" %}
+<body class="{{ quiet }}">
+<div class="mosaic" style="grid-template-columns: repeat({{ d.cols }}, 1fr); grid-auto-rows: {{ (1080 / d.cols)|round(1) }}px">{% for a in d.mosaic %}<img src="{{ thumb(a) }}">{% endfor %}</div>
+<div class="abs" style="left:0; right:0; top:700px; height:292px; background: linear-gradient(transparent, var(--ground))"></div>
+<div class="abs" style="left:84px; right:84px; bottom:230px">
+  <div class="big" style="font-size: {{ [430, 1900 // (d.number|length)]|min }}px">{{ d.number }}</div>
+  <h1 style="margin-top: 34px">{{ d.label }}</h1>
+  {% for l in d.lines %}<p class="{{ 'lead' if loop.first }}" style="margin-top: {{ 28 if loop.first else 6 }}px">{{ l }}</p>{% endfor %}
+</div>
+
+{% elif card.kind == "months" %}
+<body class="{{ quiet }}">
+<div class="pad">{{ title(d.title) }}<p style="margin-top: 26px">{{ d.sub }}</p>
+<div class="bars">{% for r in d.rows %}<span class="{{ 'top' if r.top }}">{{ r.name }}</span><div><u style="width: {{ (r.share * 82)|round(1) }}%; background: {{ css(r.color) }}"></u>{{ r.n }}</div>{% endfor %}</div></div>
+
+{% elif card.kind == "map" %}
+<body class="pale">
+{% if d.map %}<svg class="abs" style="left:0; top:0" width="1080" height="900" viewBox="0 0 1080 900">
+<rect width="1080" height="900" fill="oklch(0.90 0.04 230)"/>
+<path d="{{ d.map.land }}" fill="oklch(0.965 0.018 95)" stroke="oklch(0.90 0.04 230)" stroke-width="2"/>
+<path d="{{ d.map.visited }}" fill="var(--accent)" stroke="oklch(0.90 0.04 230)" stroke-width="2"/>
+{% for x, y, r in d.map.dots %}<circle cx="{{ x|round(1) }}" cy="{{ y|round(1) }}" r="{{ r|round(1) }}" fill="oklch(0.24 0.05 var(--h))" fill-opacity=".82" stroke="oklch(0.98 0.01 95)" stroke-width="3"/>{% endfor %}
+</svg>{% endif %}
+<div class="abs" style="left:84px; right:84px; top:960px; bottom:220px; display:flex; flex-direction:column">
+{{ title(d.title) }}{% if d.sub %}<p style="margin-top: 22px; font-size: 40px">{{ d.sub }}</p>{% endif %}
+<div class="places">{% for r in d.rows %}<div>{% if r.flag %}<img src="{{ assets }}/flags/{{ r.flag }}.svg">{% else %}<strong style="color:var(--soft)">{{ loop.index }}</strong>{% endif %}<strong>{{ r.name }}</strong><span>{{ r.n }}<br>{{ r.days }}</span></div>{% endfor %}</div></div>
+
+{% elif card.kind == "collage" %}
+<body class="{{ ground }}">
+{{ tiles(d.tiles, 84, 150) }}
+<div class="abs" style="left:84px; right:84px; top:1322px">{{ title(d.title) }}<p class="lead" style="margin-top: 26px">{{ d.meta }}</p>{% if d.extra %}<p>{{ d.extra }}</p>{% endif %}</div>
+
+{% elif card.kind == "people" %}
+<body class="bright">
+<div class="pad">{{ title(d.title) }}
+<div class="friends n{{ d.rows|length }}">{% for r in d.rows %}<div><img src="{{ file(r.face) }}"><div><strong>{{ r.name }}</strong><span>{{ r.sub }}</span></div></div>{% endfor %}</div></div>
+
+{% elif card.kind == "birthdays" %}
+<body class="pale">
+<div class="pad">{{ title(d.title) }}
+<div class="bdays {{ 'few' if d.rows|length < 3 }}">{% for r in d.rows %}<div><img src="{{ file(r.face) }}"><div><strong>{{ r.name }}{% if r.what %} {{ r.what }}{% endif %}</strong><span>{{ r.day }}</span>{% if r.sub %}<span>{{ r.sub }}</span>{% endif %}</div></div>{% endfor %}</div></div>
+
+{% elif card.kind == "full" %}
+<body class="over">
+<div class="tile" style="inset:0"><img src="{{ pic(d.photo) }}" style="object-position: {{ crop(d.photo, 0.5625) }}"></div>
+<div class="abs" style="left:0; right:0; bottom:0; height:1000px; background: linear-gradient(transparent, oklch(0.16 0.04 var(--h) / .55) 55%, oklch(0.14 0.04 var(--h) / .88))"></div>
+<div class="abs" style="left:84px; right:84px; bottom:210px">{{ title(d.title) }}<p class="lead" style="margin-top: 22px">{{ d.caption }}</p></div>
+
+{% elif card.kind == "matted" %}
+<body class="{{ ground }}">
+{% set hh = d.height %}
+{% set top = 0 if hh > 1000 else ((1300 - hh) / 2)|round %}
+<div class="tile" style="left:0; right:0; top:{{ top }}px; height:{{ hh|round }}px"><img src="{{ pic(d.photo) }}" style="object-position: {{ crop(d.photo, 1080 / hh) }}"></div>
+<div class="abs" style="left:84px; right:84px; top:{{ (top + hh + 72)|round }}px">{{ title(d.title) }}<p class="lead" style="margin-top: 22px">{{ d.caption }}</p></div>
+
+{% elif card.kind == "streak" %}
+<body class="bright">
+<div class="pad"><div class="big" style="font-size: 420px">{{ d.number }}</div><h1 style="margin-top: 38px">{{ d.label }}</h1>
+{% for l in d.lines %}<p style="margin-top: {{ 28 if loop.first else 4 }}px; font-size: 40px">{{ l }}</p>{% endfor %}
+<div class="year">{% for m in d.months %}<span>{{ m.name }}</span><div>{% for x in m.days %}<i class="{{ 'day' if x.level }} {{ 'hit' if x.hit }}" {% if x.level %}style="opacity: {{ x.level|round(2) }}"{% endif %}></i>{% endfor %}</div>{% endfor %}</div></div>
+
+{% elif card.kind == "clock" %}
+<body class="{{ ground }}">
+<div class="pad">{{ title(d.title) }}{% for l in d.lines %}<p style="margin-top: {{ 28 if loop.first else 4 }}px">{{ l }}</p>{% endfor %}
+<div class="hours">{% for b in d.bars %}<i class="{{ 'hit' if b.hit }}" style="height: {{ (b.share * 100)|round(1) }}%"></i>{% endfor %}</div>
+<div class="ticks"><span>0</span><span>6</span><span>12</span><span>18</span><span>24</span></div></div>
+
+{% elif card.kind == "camera" %}
+<body class="pale">
+{% if d.photo %}<div class="tile" style="left:0; right:0; top:0; height:810px"><img src="{{ pic(d.photo) }}" style="object-position: {{ crop(d.photo, 1080 / 810) }}"></div>{% endif %}
+<div class="abs" style="left:84px; right:84px; top:{{ 880 if d.photo else 150 }}px; bottom:210px; display:flex; flex-direction:column"><p>{{ d.title }}</p>
+<h1 style="font-size: {{ 200 if d.name|length < 12 else 160 if d.name|length < 19 else 128 }}px; line-height: .88; font-weight: 800; font-stretch: 75%; margin-top: 22px">{{ d.name }}</h1>
+<p class="lead" style="font-size: 50px; margin-top: 34px">{{ d.sub }}</p>{% if d.focal %}<p>{{ d.focal }}</p>{% endif %}
+{% if d.rows %}<div style="margin-top: auto"><p style="margin-bottom: 22px; font-size: 38px">{{ d.more }}</p><div class="cams">{% for r in d.rows %}<div><span>{{ r.name }}</span><span>{{ r.pct }}</span><u style="width: {{ (r.share * 100)|round(1) }}%"></u></div>{% endfor %}</div></div>{% endif %}</div>
+
+{% elif card.kind == "trends" %}
+<body class="{{ quiet }}">
+<div class="pad">{{ title(d.title) }}
+<div class="cmp">{% for r in d.rows %}<div><em>{{ r.name }}</em><strong>{{ r.diff }}</strong><section>
+<span>{{ d.years[0] }}</span><div><u style="width: {{ (r.a * 78)|round(1) }}%"></u>{{ r.old }}</div>
+<span>{{ d.years[1] }}</span><div style="color:var(--ink)"><u class="now" style="width: {{ (r.b * 78)|round(1) }}%"></u>{{ r.new }}</div></section></div>{% endfor %}</div>
+<div style="margin-top: auto">{% for l in d.lines %}<p class="lead" style="margin-top: 14px">{{ l }}</p>{% endfor %}</div></div>
+
+{% elif card.kind == "grid" %}
+<body class="{{ quiet }}">
+<div class="abs" style="left:84px; right:84px; top:150px">{{ title(d.title) }}</div>
+{% set gw = 1080 %}{% set gh = 1400 %}
+<div class="abs" style="left:0; top:310px; width:1080px; height:{{ gh }}px; display:grid; gap:10px; grid-template-columns: repeat({{ d.cols }}, 1fr); grid-template-rows: repeat({{ d.rows }}, minmax(0, 1fr))">
+{% for a in d.photos %}<div style="overflow:hidden"><img src="{{ pic(a) }}" style="width:100%; height:100%; object-fit:cover; object-position: {{ crop(a, (gw / d.cols) / (gh / d.rows)) }}"></div>{% endfor %}</div>
+
+{% elif card.kind == "summary" %}
+<body class="{{ quiet }}">
+{{ tiles(d.tiles, 0, 0) }}
+<div class="abs" style="left:84px; right:84px; top:740px; bottom:200px; display:flex; flex-direction:column; justify-content:space-between">
+<div style="display:flex; align-items:end; justify-content:space-between; gap:40px"><div class="big" style="font-size:270px">{{ year }}</div><h1 style="font-size:64px; line-height:1; text-align:right; max-width:380px">{{ d.title }}</h1></div>
+<div class="facts">{% for n, label in d.facts %}<div><strong>{{ n }}</strong><span>{{ label }}</span></div>{% endfor %}</div>
+<dl class="details">{% for k, v in d.details %}<dt>{{ k }}</dt><dd>{{ v }}</dd>{% endfor %}</dl>
+{% if d.flags %}<div class="flags">{% for f in d.flags %}<img src="{{ assets }}/flags/{{ f }}.svg">{% endfor %}</div>{% endif %}
+</div>
+{% endif %}
+{{ strip() }}
+</body>
+</html>

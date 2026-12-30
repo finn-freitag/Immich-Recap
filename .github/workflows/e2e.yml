@@ -1,0 +1,52 @@
+# Runs the image against real Immich servers. The weekly run notices when a new Immich release breaks something.
+name: Immich compatibility
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 4 * * 2"
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { immich: v2.7.5, postgres: 14-vectorchord0.4.3-pgvectors0.2.0 }
+          - { immich: v3.4.3, postgres: 14-vectorchord0.4.3-pgvectors0.2.0 }
+          - { immich: release, postgres: 19-vectorchord1.5.0 }
+    env:
+      IMMICH_VERSION: ${{ matrix.immich }}
+      POSTGRES_TAG: ${{ matrix.postgres }}
+      COMPOSE_FILE: tests/e2e/compose.yml
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: immich-recap:ci
+          cache-from: type=gha
+      - run: pip install httpx numpy pillow
+      - run: docker compose up -d immich-server redis database immich-machine-learning
+      - run: python tests/e2e/check.py fill
+      - run: docker compose run --rm immich-recap generate --year 2025
+      - run: python tests/e2e/check.py verify
+      - name: A second run changes nothing, --force replaces
+        run: |
+          docker compose run --rm immich-recap generate --year 2025
+          docker compose run --rm immich-recap generate --year 2025 --force
+          python tests/e2e/check.py verify
+      - name: Remove
+        run: |
+          docker compose run --rm immich-recap remove --year 2025
+          python tests/e2e/check.py gone
+      - if: failure()
+        run: docker compose logs --tail 60

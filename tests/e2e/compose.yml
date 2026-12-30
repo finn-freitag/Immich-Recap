@@ -1,0 +1,18 @@
+name: recap-e2e
+services:
+  immich-server:
+    image: ghcr.io/immich-app/immich-server:${IMMICH_VERSION}
+    environment: {DB_PASSWORD: e2e, DB_USERNAME: postgres, DB_DATABASE_NAME: immich}
+    ports: ["2283:2283"]
+    depends_on: [redis, database]
+  redis:
+    image: docker.io/valkey/valkey:9
+  database:
+    image: ghcr.io/immich-app/postgres:${POSTGRES_TAG}
+    environment: {POSTGRES_PASSWORD: e2e, POSTGRES_USER: postgres, POSTGRES_DB: immich, POSTGRES_INITDB_ARGS: "--data-checksums"}
+    shm_size: 128mb
+  immich-machine-learning:
+    image: ghcr.io/immich-app/immich-machine-learning:${IMMICH_VERSION}
+  immich-recap:
+    image: immich-recap:ci
+    environment: {DB_PASSWORD: e2e, TZ: Europe/Berlin}
