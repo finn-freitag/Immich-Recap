@@ -1,5 +1,6 @@
 import io
 from datetime import date, datetime
+from pathlib import Path
 from types import SimpleNamespace
 
 import cv2
@@ -8,7 +9,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from recap import film, notify
+from recap import film, job, notify
 from recap.__main__ import Pending, State, next_run, recap_year, show_time
 from recap.ai import parse
 from recap.clip import Clip, all_texts
@@ -446,3 +447,43 @@ def test_notification(monkeypatch):
     assert german["topic"] == "ben" and german["title"] == "Dein Jahresrückblick 2026 ist da" and german["message"].startswith("Ben, dein Jahr")
     assert german["click"] == "immich://memory?id=m1" and english["title"] == "Your 2026 recap is ready"
     assert sent[0][1]["headers"] == {"Authorization": "Bearer tk_1"}
+
+
+@pytest.mark.parametrize("failures", [0, 1, 99])
+def test_card_without_preview_is_uploaded_again(failures):
+    class Fake:
+        user = SimpleNamespace(name="Anna")
+        uploaded, deleted, memory = [], [], None
+
+        def recap_memories(self, year):
+            return []
+
+        def recap_cards(self, year):
+            return []
+
+        def upload(self, path, when):
+            self.uploaded.append((path.name, when))
+            return f"id{len(self.uploaded)}"
+
+        def wait_for_previews(self, ids):
+            films = [n for n, _ in self.uploaded].count("film.mp4")
+            return ids[:1] if films <= failures else []
+
+        def delete_cards(self, ids):
+            self.deleted += ids
+
+        def create_memory(self, year, day, ids, first, days):
+            self.memory = list(ids)
+            return "memory"
+
+        def create_stack(self, ids):
+            assert ids == self.memory
+
+    api = Fake()
+    api.uploaded, api.deleted = [], []
+    job.publish(Config(), api, 2026, [Path("film.mp4"), Path("summary.jpg")], date(2027, 1, 1))
+    again = min(failures, 3)
+    assert [n for n, _ in api.uploaded] == ["film.mp4", "summary.jpg"] + ["film.mp4"] * again
+    assert len({t for n, t in api.uploaded if n == "film.mp4"}) == 1  # keeps its place
+    assert api.memory == [f"id{2 + again}" if again else "id1", "id2"]
+    assert not set(api.deleted) & set(api.memory) and len(api.deleted) == again

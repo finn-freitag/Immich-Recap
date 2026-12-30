@@ -167,11 +167,27 @@ def publish(cfg: Config, api: Immich, year: int, cards: list[Path], first: date)
     remove(api, year)
     day = card_day(year, first)
     ids: list[str] = []
+
+    def upload(i: int) -> str:
+        return api.upload(cards[i], card_time(day, i + 1).astimezone(UTC))
+
     try:
-        for i, path in enumerate(cards, 1):
-            ids.append(api.upload(path, card_time(day, i).astimezone(UTC)))
+        for i in range(len(cards)):
+            ids.append(upload(i))
         log.info("%s: waiting for Immich to process %d cards", api.user.name, len(ids))
-        api.wait_for_previews(ids)
+        for _ in range(3):
+            stuck = api.wait_for_previews(ids)
+            if not stuck:
+                break
+            # Immich sometimes gives up on the preview of a video ("Output stream closed") and never tries again
+            log.warning("%s: Immich made no preview of %d cards, uploading them again", api.user.name, len(stuck))
+            for old in stuck:
+                i = ids.index(old)
+                ids[i] = upload(i)
+                api.delete_cards([old])
+        else:
+            if stuck := api.wait_for_previews(ids):
+                log.warning("%s: %d cards still have no preview, continuing anyway", api.user.name, len(stuck))
         memory = api.create_memory(year, day, ids, first, cfg.show_days)
     except Exception:
         api.delete_cards(ids)

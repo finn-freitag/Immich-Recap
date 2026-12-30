@@ -211,15 +211,17 @@ class Immich:
         res = self._call("POST", "/assets", data=data, files={"assetData": (path.name, unique(path.read_bytes()), mime)})
         return res.json()["id"]
 
-    def wait_for_previews(self, ids: list[str], timeout: float = 900) -> None:
-        end, open_ids = time.time() + timeout, list(ids)
-        while open_ids:
-            open_ids = [i for i in open_ids if not self.get(f"/assets/{i}").get("thumbhash")]
-            if open_ids and time.time() > end:
-                log.warning("Immich has not finished %d previews yet, continuing anyway", len(open_ids))
-                return
-            if open_ids:
-                time.sleep(3)
+    def wait_for_previews(self, ids: list[str], patience: float = 180) -> list[str]:
+        """Returns the ids that still have no preview after `patience` seconds without any progress."""
+        last, open_ids = time.time(), list(ids)
+        while True:
+            left = [i for i in open_ids if not self.get(f"/assets/{i}").get("thumbhash")]
+            if len(left) < len(open_ids):
+                last = time.time()
+            open_ids = left
+            if not open_ids or time.time() - last > patience:
+                return open_ids
+            time.sleep(3)
 
     def create_memory(self, year: int, day: date, ids: list[str], first: date, show_days: int) -> str:
         # Immich only compares days: showAt/hideAt with the local date of the viewer, expressed in UTC
