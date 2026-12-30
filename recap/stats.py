@@ -21,6 +21,7 @@ class Stats:
     favorites: int = 0
     gigabytes: float = 0
     per_day: Counter = field(default_factory=Counter)
+    photos_per_day: Counter = field(default_factory=Counter)
     months: list[int] = field(default_factory=lambda: [0] * 12)
     hours: list[int] = field(default_factory=lambda: [0] * 24)
     weekdays: list[int] = field(default_factory=lambda: [0] * 7)
@@ -42,7 +43,7 @@ class Stats:
 
     @property
     def busiest(self) -> tuple[date, int] | None:
-        return max(self.per_day.items(), key=lambda kv: kv[1]) if self.per_day else None
+        return max(self.photos_per_day.items(), key=lambda kv: kv[1]) if self.photos_per_day else None
 
     @property
     def days_in_year(self) -> int:
@@ -109,6 +110,7 @@ def compute(year: int, assets: list[Asset], context: list[Asset]) -> Stats:
     for a in own:
         s.per_day[a.day] += 1
     for a in photos:
+        s.photos_per_day[a.day] += 1
         s.months[a.local.month - 1] += 1
         s.hours[a.local.hour] += 1
         s.weekdays[a.local.weekday()] += 1

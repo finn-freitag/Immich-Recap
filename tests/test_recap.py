@@ -285,3 +285,21 @@ def test_ai_judge_talks_to_an_openai_compatible_server():
     assert [judge.score(picture(1)) for _ in range(5)] == [None] * 5
     assert len(seen) == 4 and not judge.active  # gives up after three failures in a row
     server.shutdown()
+
+
+def test_one_failing_user_does_not_hold_up_the_others(monkeypatch, tmp_path):
+    import recap.__main__ as main
+
+    calls = []
+    monkeypatch.setattr(main, "prepare", lambda cfg, year: calls.append("prepare") or len(calls) > 2)
+    monkeypatch.setattr(main, "show", lambda cfg, year, day: calls.append(f"show {year} {day}") or True)
+    monkeypatch.setattr(main, "_wait_until", lambda when: calls.append("wait"))
+    assert main.yearly(Config(data_dir=tmp_path), datetime(2026, 1, 1, 2))
+    assert calls == ["prepare", "show 2025 2026-01-01", "wait", "prepare", "show 2025 2026-01-01"]
+
+
+def test_videos_count_for_the_streak_but_not_as_photos():
+    items = [shot(datetime(2026, 1, 1)), shot(datetime(2026, 1, 2)), shot(datetime(2026, 1, 2)), shot(datetime(2026, 1, 2))]
+    items[2].video = items[3].video = True
+    s = compute(2026, items, items)
+    assert (s.photos, s.videos, s.active_days, s.busiest[1]) == (2, 2, 2, 1)

@@ -150,26 +150,31 @@ def _wait_until(when: datetime) -> None:
         time.sleep(min(30, left))
 
 
-def _with_retries(what: Callable[[], bool], year: int) -> bool:
-    for attempt in range(RETRIES):
-        try:
-            if what():
+def _try(what: Callable[..., bool], *args) -> bool:
+    try:
+        return what(*args)
+    except Exception as e:  # e.g. Immich or its database is down for a backup
+        log.error("Recap run failed: %s: %s", type(e).__name__, e)
+        return False
+
+
+def yearly(cfg: Config, run: datetime) -> bool:
+    """Draws and shows all recaps. Whatever failed is tried again, without holding up the recaps that are finished."""
+    year, moment = recap_year(run), show_time(cfg, run)
+    for attempt in range(1, RETRIES + 1):
+        ok = _try(prepare, cfg, year)
+        if ok and moment > datetime.now():
+            log.info("The recap for %d is shown on %s", year, moment.strftime("%Y-%m-%d %H:%M"))
+            _wait_until(moment)
+        if moment <= datetime.now():
+            ok = _try(show, cfg, year, moment.date()) and ok
+            if ok:
                 return True
-        except Exception as e:  # e.g. Immich or its database is down for a backup
-            log.error("Recap run failed: %s: %s", type(e).__name__, e)
-        log.info("Trying again in %d minutes (%d/%d)", RETRY_MINUTES, attempt + 1, RETRIES)
-        _wait_until(datetime.now() + timedelta(minutes=RETRY_MINUTES))
+        again = datetime.now() + timedelta(minutes=RETRY_MINUTES)
+        log.info("Trying again in %d minutes (%d/%d)", RETRY_MINUTES, attempt, RETRIES)
+        _wait_until(min(again, moment) if moment > datetime.now() else again)
     log.error("Giving up. Run `recap generate --year %d` once the problem is solved.", year)
     return False
-
-
-def yearly(cfg: Config, run: datetime) -> None:
-    year, moment = recap_year(run), show_time(cfg, run)
-    _with_retries(lambda: prepare(cfg, year), year)
-    if moment > datetime.now():
-        log.info("The recap for %d is shown on %s", year, moment.strftime("%Y-%m-%d %H:%M"))
-        _wait_until(moment)
-    _with_retries(lambda: show(cfg, year, moment.date()), year)
 
 
 def serve(cfg: Config) -> None:

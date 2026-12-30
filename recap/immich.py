@@ -187,7 +187,7 @@ class Immich:
 
     def recap_memories(self, year: int) -> list[str]:
         prefix = f"{CARD_PREFIX}{year}-"
-        return [m["id"] for m in self.get("/memories", type="on_this_day", isSaved="true") if any(a["originalFileName"].startswith(prefix) for a in m["assets"])]
+        return [m["id"] for m in self.get("/memories", type="on_this_day") if any(a["originalFileName"].startswith(prefix) for a in m["assets"])]
 
     def upload(self, path: Path, taken: datetime) -> str:
         stamp = taken.isoformat(timespec="milliseconds")
