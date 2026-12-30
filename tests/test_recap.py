@@ -314,6 +314,7 @@ def test_one_failing_user_does_not_hold_up_the_others(monkeypatch, tmp_path):
     monkeypatch.setattr(main, "prepare", lambda cfg, year, day: calls.append("prepare") or len(calls) > 2)
     monkeypatch.setattr(main, "show", lambda cfg, year, day: calls.append(f"show {year} {day}") or True)
     monkeypatch.setattr(main, "_wait_until", lambda when: calls.append("wait"))
+    monkeypatch.setattr(main, "wait_for_immich", lambda cfg: None)
     assert main.yearly(Config(data_dir=tmp_path), datetime(2026, 1, 1, 2))
     assert calls == ["prepare", "show 2025 2026-01-01", "wait", "prepare", "show 2025 2026-01-01"]
 
@@ -333,3 +334,22 @@ def test_every_upload_is_unique():
     assert a != b
     copy, original = Image.open(io.BytesIO(a)), Image.open(file)
     assert copy.getexif()[0x010E] == "cover" and copy.tobytes() == original.tobytes()
+
+
+def test_waits_until_immich_answers(monkeypatch):
+    import httpx
+
+    import recap.__main__ as main
+
+    calls = []
+
+    def ping(url, timeout):
+        calls.append(url)
+        if len(calls) < 3:
+            raise httpx.ConnectError("refused")
+        return httpx.Response(200)
+
+    monkeypatch.setattr(main.httpx, "get", ping)
+    monkeypatch.setattr(main.time, "sleep", lambda s: None)
+    main.wait_for_immich(Config(immich_url="http://immich:2283"))
+    assert calls == ["http://immich:2283/api/server/ping"] * 3

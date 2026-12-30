@@ -15,6 +15,8 @@ from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+import httpx
+
 from . import __version__
 from .config import Config, Moment
 from .immich import Database
@@ -180,9 +182,24 @@ def _try(what: Callable[..., bool], *args) -> bool:
         return False
 
 
+def wait_for_immich(cfg: Config, minutes: float = 10) -> None:
+    """After a reboot all containers start at once and Immich takes the longest."""
+    end = time.time() + 60 * minutes
+    while time.time() < end:
+        ALIVE.touch()
+        try:
+            if httpx.get(f"{cfg.immich_url}/api/server/ping", timeout=5).is_success:
+                return
+        except httpx.HTTPError:
+            pass
+        time.sleep(3)
+    log.warning("Immich does not answer at %s", cfg.immich_url)
+
+
 def yearly(cfg: Config, run: datetime) -> bool:
     """Draws and shows all recaps. Whatever failed is tried again, without holding up the recaps that are finished."""
     year, moment = recap_year(run), show_time(cfg, run)
+    wait_for_immich(cfg)
     for attempt in range(1, RETRIES + 1):
         ok = _try(prepare, cfg, year, moment.date())
         if ok and moment > datetime.now():
