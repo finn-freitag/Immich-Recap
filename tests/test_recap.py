@@ -1,18 +1,21 @@
+import io
 from datetime import date, datetime
 
 import numpy as np
 import pytest
+from PIL import Image
 
 from recap.__main__ import Pending, State, next_run, recap_year, show_time
 from recap.ai import parse
 from recap.config import Config
 from recap.i18n import Texts
-from recap.immich import parse_seconds, to_asset
+from recap.immich import parse_seconds, to_asset, unique
 from recap.layout import collage, photo_height, world
 from recap.model import Face, Look, Person
 from recap.people import birthday_in, is_self
 from recap.places import code_of, find_homes, find_trips
 from recap.quality import analyse, dominant, oklab
+from recap.render import card_day
 from recap.select import Selector, score
 from recap.stats import camera_name, compute, longest_streak
 from tests.helpers import BERLIN, LISBON, MUNICH, PARIS, home_year, shot, stay, without
@@ -193,7 +196,24 @@ def test_schedule():
     assert next_run(cfg, datetime(2026, 12, 30, 17)) == datetime(2027, 1, 1, 2)
     assert next_run(cfg, datetime(2027, 1, 1, 1, 59)) == datetime(2027, 1, 1, 2)
     assert next_run(cfg, datetime(2027, 1, 1, 2)) == datetime(2028, 1, 1, 2)
-    assert recap_year(datetime(2027, 1, 1, 2)) == 2026 and recap_year(datetime(2026, 12, 27, 2)) == 2026
+
+
+@pytest.mark.parametrize("month", range(1, 13))
+def test_november_and_december_are_about_their_own_year(month):
+    assert recap_year(datetime(2026, month, 1, 2)) == (2026 if month in (11, 12) else 2025)
+
+
+def test_cards_are_dated_before_they_are_shown():
+    assert card_day(2026, date(2027, 1, 1)) == date(2026, 12, 31)
+    assert card_day(2026, date(2027, 1, 9)) == date(2026, 12, 31)
+    assert card_day(2026, date(2026, 11, 20)) == date(2026, 11, 19)
+    assert card_day(2026, date(2026, 12, 31)) == date(2026, 12, 30)
+
+
+def test_unfinished_year():
+    items = [shot(datetime(2026, 11, 2, 12))]
+    assert compute(2026, items, items, date(2026, 11, 20)).days == 324
+    assert compute(2026, items, items, date(2026, 12, 31)).days == 365 and compute(2024, [], []).days == 366
 
 
 @pytest.mark.parametrize(
@@ -291,7 +311,7 @@ def test_one_failing_user_does_not_hold_up_the_others(monkeypatch, tmp_path):
     import recap.__main__ as main
 
     calls = []
-    monkeypatch.setattr(main, "prepare", lambda cfg, year: calls.append("prepare") or len(calls) > 2)
+    monkeypatch.setattr(main, "prepare", lambda cfg, year, day: calls.append("prepare") or len(calls) > 2)
     monkeypatch.setattr(main, "show", lambda cfg, year, day: calls.append(f"show {year} {day}") or True)
     monkeypatch.setattr(main, "_wait_until", lambda when: calls.append("wait"))
     assert main.yearly(Config(data_dir=tmp_path), datetime(2026, 1, 1, 2))
@@ -303,3 +323,13 @@ def test_videos_count_for_the_streak_but_not_as_photos():
     items[2].video = items[3].video = True
     s = compute(2026, items, items)
     assert (s.photos, s.videos, s.active_days, s.busiest[1]) == (2, 2, 2, 1)
+
+
+def test_every_upload_is_unique():
+    exif, file = Image.Exif(), io.BytesIO()
+    exif[0x010E] = "cover"
+    Image.new("RGB", (32, 32), "red").save(file, "JPEG", exif=exif)
+    a, b = unique(file.getvalue()), unique(file.getvalue())
+    assert a != b
+    copy, original = Image.open(io.BytesIO(a)), Image.open(file)
+    assert copy.getexif()[0x010E] == "cover" and copy.tobytes() == original.tobytes()

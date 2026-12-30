@@ -158,7 +158,7 @@ class Story:
 
     def _numbers(self) -> Card:
         s, t = self.s, self.t
-        avg = s.photos / s.days_in_year
+        avg = s.photos / s.days
         lines = [t("numbers_sub", avg=avg) if avg >= 1 else t("numbers_sub_low", days=s.active_days)]
         if s.videos:
             lines.append(t("numbers_video", n=s.videos, min=max(1, round(s.video_minutes))))
@@ -344,7 +344,7 @@ class Story:
                 c = s.per_day.get(day, 0)
                 row.append({"level": 0 if not c else 0.35 + 0.65 * min(1, c / top), "hit": a <= day <= b})
             months.append({"name": t.month(m, "narrow"), "days": row})
-        lines = [t("streak_sub", a=t.day(a), b=t.day(b)), t("streak_total", n=s.active_days, all=s.days_in_year)]
+        lines = [t("streak_sub", a=t.day(a), b=t.day(b)), t("streak_total", n=s.active_days, all=s.days)]
         return Card(
             "streak", {"number": t.num(n), "label": t("streak"), "lines": lines, "months": months},
             f"{n} {t('streak')}. {' '.join(lines)}", self._month_hue(a.month), list(range(a.month, b.month + 1)),
@@ -409,6 +409,8 @@ class Story:
             lines.append(t("tr_theme", theme=t.theme(BY_KEY[g.key]), a=g.before, b=len(g.assets)))
         if len(rows) < 2:
             return None
+        if s.until and rows:
+            lines.append(t("tr_until", day=t.day(s.until)))
         title = t("trends", year=str(s.year - 1))
         return Card(
             "trends", {"title": title, "rows": rows, "lines": lines, "years": (s.year - 1, s.year)}, f"{title}: " + ", ".join(f"{r['name']} {r['diff']}" for r in rows), 150

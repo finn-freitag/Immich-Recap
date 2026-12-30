@@ -5,6 +5,7 @@ services:
     environment: {DB_PASSWORD: e2e, DB_USERNAME: postgres, DB_DATABASE_NAME: immich}
     ports: ["2283:2283"]
     depends_on: [redis, database]
+    restart: always # like in Immich's own compose file, it gives up if the database is not ready yet
   redis:
     image: docker.io/valkey/valkey:9
   database:

@@ -15,6 +15,7 @@ from .places import Home, Trip, code_of, find_homes, find_trips, travelled
 @dataclass
 class Stats:
     year: int
+    until: date | None = None  # last day counted, if the year is not over yet
     photos: int = 0
     videos: int = 0
     video_minutes: float = 0
@@ -46,7 +47,9 @@ class Stats:
         return max(self.photos_per_day.items(), key=lambda kv: kv[1]) if self.photos_per_day else None
 
     @property
-    def days_in_year(self) -> int:
+    def days(self) -> int:
+        if self.until:
+            return self.until.timetuple().tm_yday
         return 366 if calendar.isleap(self.year) else 365
 
 
@@ -97,9 +100,9 @@ def longest_streak(days) -> tuple[date, date, int] | None:
     return best
 
 
-def compute(year: int, assets: list[Asset], context: list[Asset]) -> Stats:
+def compute(year: int, assets: list[Asset], context: list[Asset], until: date | None = None) -> Stats:
     """`context` holds the neighbouring year as well, it makes finding "home" more reliable."""
-    s = Stats(year)
+    s = Stats(year, until if until and until < date(year, 12, 31) else None)
     own = [a for a in assets if a.own]
     photos = [a for a in own if not a.video]
     videos = [a for a in own if a.video]

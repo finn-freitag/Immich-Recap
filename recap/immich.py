@@ -9,6 +9,7 @@ import json
 import logging
 import secrets
 import time
+import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -95,6 +96,18 @@ def to_asset(d: dict) -> Asset:
         seconds=parse_seconds(d.get("duration")) if d["type"] == "VIDEO" else 0,
         projection=e.get("projectionType") or "",
     )
+
+
+def unique(jpeg: bytes) -> bytes:
+    """Adds a random comment to a JPEG.
+
+    Immich deletes in the background. If the same picture is uploaded again in the meantime, it answers with the old copy, which then disappears.
+    """
+    pos = 2
+    while jpeg[pos] == 0xFF and 0xE0 <= jpeg[pos + 1] <= 0xEF:  # JFIF and EXIF have to stay in front
+        pos += 2 + int.from_bytes(jpeg[pos + 2 : pos + 4], "big")
+    note = uuid.uuid4().hex.encode()
+    return jpeg[:pos] + b"\xff\xfe" + (len(note) + 2).to_bytes(2, "big") + note + jpeg[pos:]
 
 
 class Immich:
@@ -198,8 +211,7 @@ class Immich:
             "deviceAssetId": path.stem,
             "deviceId": "immich-recap",
         }
-        with path.open("rb") as f:
-            res = self._call("POST", "/assets", data=data, files={"assetData": (path.name, f, "image/jpeg")})
+        res = self._call("POST", "/assets", data=data, files={"assetData": (path.name, unique(path.read_bytes()), "image/jpeg")})
         return res.json()["id"]
 
     def wait_for_previews(self, ids: list[str], timeout: float = 900) -> None:
@@ -212,12 +224,12 @@ class Immich:
             if open_ids:
                 time.sleep(3)
 
-    def create_memory(self, year: int, ids: list[str], first: date, show_days: int) -> str:
+    def create_memory(self, year: int, day: date, ids: list[str], first: date, show_days: int) -> str:
         # Immich only compares days: showAt/hideAt with the local date of the viewer, expressed in UTC
         body = {
             "type": "on_this_day",
             "data": {"year": year},
-            "memoryAt": f"{year}-12-31T00:00:00.000Z",
+            "memoryAt": f"{day}T00:00:00.000Z",
             "showAt": f"{first}T00:00:00.000Z",
             "hideAt": f"{first + timedelta(days=show_days - 1)}T23:59:59.999Z",
             "isSaved": True,  # unsaved memories are deleted after 30 days

@@ -88,8 +88,8 @@ def each_user(cfg: Config, work: Callable) -> bool:
     return ok
 
 
-def prepare(cfg: Config, year: int, force: bool = False) -> bool:
-    """Phase one: analyse the libraries and draw the cards. Changes nothing in Immich."""
+def prepare(cfg: Config, year: int, first: date, force: bool = False) -> bool:
+    """Phase one: analyse the libraries and draw the cards for the day `first`. Changes nothing in Immich."""
     state, pending = State(cfg), Pending(cfg, year)
 
     def work(api, db) -> None:
@@ -102,7 +102,7 @@ def prepare(cfg: Config, year: int, force: bool = False) -> bool:
             if pending.cards(user.id):
                 log.info("%s: cards are already drawn", user.name)
                 return
-        if make(cfg, api, db, year, pending.start(user.id)):
+        if make(cfg, api, db, year, first, pending.start(user.id)):
             pending.finish(user.id)
         else:
             pending.drop(user.id)
@@ -133,9 +133,9 @@ def next_run(cfg: Config, now: datetime) -> datetime:
     return run if run > now else at(now.year + 1, cfg.run_at)
 
 
-def recap_year(run: datetime) -> int:
-    """A run in the second half of a year is about that year, a run in the first half about the previous one."""
-    return run.year if run.month >= 7 else run.year - 1
+def recap_year(run: date) -> int:
+    """A run in November or December is about that year, a run in any other month about the previous one."""
+    return run.year if run.month >= 11 else run.year - 1
 
 
 def show_time(cfg: Config, run: datetime) -> datetime:
@@ -184,7 +184,7 @@ def yearly(cfg: Config, run: datetime) -> bool:
     """Draws and shows all recaps. Whatever failed is tried again, without holding up the recaps that are finished."""
     year, moment = recap_year(run), show_time(cfg, run)
     for attempt in range(1, RETRIES + 1):
-        ok = _try(prepare, cfg, year)
+        ok = _try(prepare, cfg, year, moment.date())
         if ok and moment > datetime.now():
             log.info("The recap for %d is shown on %s", year, moment.strftime("%Y-%m-%d %H:%M"))
             _wait_until(moment)
@@ -218,9 +218,8 @@ def main() -> None:
     ap = argparse.ArgumentParser(prog="recap", description=f"Immich Recap {__version__}")
     sub = ap.add_subparsers(dest="cmd")
     sub.add_parser("serve", help="wait for RECAP_RUN_AT (default)")
-    last = date.today().year - (date.today().month < 12)
     g = sub.add_parser("generate", help="create recaps now and show them right away")
-    g.add_argument("--year", type=int, default=last)
+    g.add_argument("--year", type=int, default=recap_year(date.today()))
     g.add_argument("--user", action="append", help="e-mail address, can be repeated")
     g.add_argument("--force", action="store_true", help="replace an existing recap")
     g.add_argument("--preview", type=Path, metavar="DIR", help="only write the pictures to DIR, change nothing in Immich")
@@ -249,11 +248,11 @@ def main() -> None:
             def draw(api, db) -> None:
                 folder = args.preview / api.user.email
                 folder.mkdir(parents=True, exist_ok=True)
-                make(cfg, api, db, args.year, folder)
+                make(cfg, api, db, args.year, date.today(), folder)
 
             sys.exit(0 if each_user(cfg, draw) else 1)
-        ok = prepare(cfg, args.year, args.force)
-        ok = show(cfg, args.year, max(date.today(), date(args.year, 12, 31))) and ok
+        ok = prepare(cfg, args.year, date.today(), args.force)
+        ok = show(cfg, args.year, date.today()) and ok
         sys.exit(0 if ok else 1)
     if args.cmd == "remove":
         with sessions(cfg) as clients:

@@ -96,7 +96,7 @@ docker compose exec immich-recap recap remove --year 2025
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `RECAP_RUN_AT` | `01-01 02:00` | When processing starts, as `month-day hour:minute`. A date from July on is about the current year, an earlier one about the year before. |
+| `RECAP_RUN_AT` | `01-01 02:00` | When processing starts, as `month-day hour:minute`. A date in November or December gives the recap of that same year, a date in any other month the recap of the previous year. With an early date, pictures taken after it are in no recap. |
 | `RECAP_SHOW_AT` | when finished | When the recap appears in Immich. The finished cards are kept until then. Allow some time for processing. |
 | `RECAP_SHOW_DAYS` | `7` | How many days the recap stays at the top of the timeline. Afterwards it can still be found under Memories. |
 | `TZ` | `UTC` | Time zone for the two times above |

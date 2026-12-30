@@ -19,7 +19,7 @@ from .config import Config
 from .i18n import Texts
 from .immich import Database, Immich
 from .model import Asset
-from .render import Renderer, card_time, month_colors, thumbnail
+from .render import Renderer, card_day, card_time, month_colors, thumbnail
 from .select import Selector
 from .stats import compute
 from .story import Story
@@ -94,8 +94,8 @@ def _vectors(cfg: Config, api: Immich, db: Database | None, photos: list[Asset],
     return vectors
 
 
-def make(cfg: Config, api: Immich, db: Database | None, year: int, out: Path) -> bool:
-    """Renders the cards of one user into `out`. False if there are too few pictures."""
+def make(cfg: Config, api: Immich, db: Database | None, year: int, first: date, out: Path) -> bool:
+    """Renders the cards of one user, shown from the day `first`, into `out`. False if there are too few pictures."""
     started = time.time()
     lang = cfg.language_for(api.user.email)
     log.info("%s: reading the library", api.user.name)
@@ -107,7 +107,8 @@ def make(cfg: Config, api: Immich, db: Database | None, year: int, out: Path) ->
         if a.id not in excluded and not hidden.intersection(a.people)
     ]  # fmt: skip
     assets = [a for a in everything if a.day.year == year]
-    before = [a for a in everything if a.day.year == year - 1]
+    until = min(date.today(), date(year, 12, 31))  # compare the same part of both years if this one is not over yet
+    before = [a for a in everything if a.day.year == year - 1 and (a.day.month, a.day.day) <= (until.month, until.day)]
     own = [a for a in assets if a.own and not a.video]
     if len(own) < cfg.min_photos:
         log.info("%s: only %d photos in %d, no recap (RECAP_MIN_PHOTOS=%d)", api.user.name, len(own), year, cfg.min_photos)
@@ -119,7 +120,7 @@ def make(cfg: Config, api: Immich, db: Database | None, year: int, out: Path) ->
         photos = [a for a in assets if not a.video]
         previous = [a for a in before if not a.video and a.own]
         vectors = _vectors(cfg, api, db, photos, previous, workdir) or {}
-        stats = compute(year, assets, everything)
+        stats = compute(year, assets, everything, until)
         stats_before = compute(year - 1, before, everything) if len(previous) >= cfg.min_photos else None
 
         judge = Judge(cfg) if cfg.use_ai else None
@@ -129,7 +130,7 @@ def make(cfg: Config, api: Immich, db: Database | None, year: int, out: Path) ->
         story = Story(api, stats, stats_before, own, previous, people, selector, Texts(lang), colors)
         cards = story.build()
         log.info("%s: drawing %d cards", api.user.name, len(cards))
-        Renderer(year, lang, selector, api, colors, out).run(cards)
+        Renderer(year, lang, selector, api, colors, out, card_day(year, first)).run(cards)
     log.info("%s: finished after %d s", api.user.name, time.time() - started)
     return True
 
@@ -146,13 +147,14 @@ def remove(api: Immich, year: int) -> int:
 def publish(cfg: Config, api: Immich, year: int, cards: list[Path], first: date) -> None:
     """Uploads the cards and creates the memory, visible from the day `first`."""
     remove(api, year)
+    day = card_day(year, first)
     ids: list[str] = []
     try:
         for i, path in enumerate(cards, 1):
-            ids.append(api.upload(path, card_time(year, i).astimezone(UTC)))
+            ids.append(api.upload(path, card_time(day, i).astimezone(UTC)))
         log.info("%s: waiting for Immich to process %d cards", api.user.name, len(ids))
         api.wait_for_previews(ids)
-        api.create_memory(year, ids, first, cfg.show_days)
+        api.create_memory(year, day, ids, first, cfg.show_days)
     except Exception:
         api.delete_cards(ids)
         raise

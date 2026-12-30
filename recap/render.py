@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import io
 import logging
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -56,8 +56,9 @@ def css(c: tuple[float, float, float]) -> str:
 
 
 class Renderer:
-    def __init__(self, year: int, lang: str, selector: Selector, api: Immich, colors, out: Path):
+    def __init__(self, year: int, lang: str, selector: Selector, api: Immich, colors, out: Path, day: date | None = None):
         self.year, self.lang, self.sel, self.api, self.colors, self.out = year, lang, selector, api, colors, out
+        self.day = day or date(year, 12, 31)
         self.env = Environment(loader=FileSystemLoader(Path(__file__).parent / "templates"), autoescape=select_autoescape(default=True))
 
     def _thumb(self, a: Asset) -> str:
@@ -80,13 +81,21 @@ class Renderer:
                 page.evaluate("Promise.all([document.fonts.ready, ...[...document.images].map(i => i.decode().catch(() => {}))])")
                 shot = Image.open(io.BytesIO(page.screenshot())).convert("RGB")
                 path = self.out / f"{CARD_PREFIX}{self.year}-{i:02}-{card.kind}.jpg"
-                shot.save(path, quality=92, subsampling=0, optimize=True, exif=_exif(card_time(self.year, i), card.text))
+                shot.save(path, quality=92, subsampling=0, optimize=True, exif=_exif(card_time(self.day, i), card.text))
             browser.close()
 
 
-def card_time(year: int, position: int) -> datetime:
+def card_day(year: int, first: date) -> date:
+    """The cards are dated at the end of the year, or on the day before they are shown if the year is not over yet.
+
+    Never the day itself: Immich would title the memory "0 years ago" then.
+    """
+    return min(date(year, 12, 31), first - timedelta(days=1))
+
+
+def card_time(day: date, position: int) -> datetime:
     """Immich shows the pictures of a memory by date, so the cards are dated a second apart."""
-    return datetime(year, 12, 31, 23, 50) + timedelta(seconds=position)
+    return datetime(day.year, day.month, day.day, 23, 50) + timedelta(seconds=position)
 
 
 def local_offset(when: datetime) -> str:
