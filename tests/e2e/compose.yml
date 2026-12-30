@@ -20,7 +20,13 @@ services:
       IMMICH_URL: http://immich-server:2283
       IMMICH_APIKEY: ${IMMICH_APIKEY:-}
       RECAP_FORMAT: ${RECAP_FORMAT:-cards}
+      NTFY_URL: http://ntfy/recap
+      RECAP_USER_LANGUAGES: bob@example.com:de
       TZ: Europe/Berlin
     volumes: ["recap-data:/data"]
+  ntfy:
+    image: docker.io/binwiederhier/ntfy:latest
+    command: serve
+    ports: ["2586:80"]
 volumes:
   recap-data:

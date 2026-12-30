@@ -136,10 +136,33 @@ With several keys, `--user you@example.com` limits each of these commands to one
 | `TZ` | `UTC` | Time zone for the two times above |
 | `RECAP_LANGUAGE` | `en` | `en` or `de` |
 | `RECAP_USER_LANGUAGES` | | Exceptions: `max@example.com:de,anna@example.com:en` |
+| `NTFY_URL` | | Push notification when the recap is there, see [below](#notification-on-your-phone) |
+| `NTFY_TOKEN` | | Access token, if the ntfy topic is protected |
 | `RECAP_EXCLUDE_ALBUM` | `No Recap` | Pictures in an album with this name are ignored. Every user can create one. |
 | `RECAP_MIN_PHOTOS` | `25` | Users with fewer photos in the year get no recap |
 | `RECAP_MAX_ANALYZE` | `600` | How many pictures per user are examined closely for sharpness and faces. More takes longer. |
 | `RECAP_CATCH_UP_DAYS` | `14` | How long after the planned date a missed recap is made up for |
+
+### Notification on your phone
+
+As soon as the recap appears in Immich, you can get a push notification, in the language of your recap. Tapping it opens the recap in the Immich app. This uses [ntfy](https://ntfy.sh), because Immich itself can only send notifications about albums.
+
+1. Install the ntfy app ([Android](https://play.google.com/store/apps/details?id=io.heckel.ntfy), [iOS](https://apps.apple.com/app/ntfy/id1625396347)) and subscribe to a topic, on ntfy.sh or your own server. On ntfy.sh, everyone who knows the name of a topic can read it, so pick one that nobody can guess.
+2. Put its address into `.env`:
+
+   ```ini
+   NTFY_URL=https://ntfy.sh/pick-a-name-nobody-can-guess
+   ```
+
+   With several users, everyone can have their own topic. An address without an e-mail address in front is for everybody else:
+
+   ```ini
+   NTFY_URL=anna@example.com=https://ntfy.sh/topic-of-anna,ben@example.com=https://ntfy.sh/topic-of-ben
+   ```
+
+3. Try it: `docker compose up -d`, then `docker compose exec immich-recap recap test-notification`
+
+The notification contains the first name and the year, no pictures or numbers.
 
 ### How long it takes
 
@@ -166,6 +189,7 @@ If the server does not answer, the recap is made without it.
 
 - Memories in Immich consist of pictures in the timeline. The cards are therefore uploaded as pictures dated 31 December and stacked, so that they take up a single tile. If you delete or archive them, they disappear from the memory as well.
 - Immich cannot play music in the background of pictures. That is why music is only available in the video.
+- The colours of the months, in the bar chart and in the strip at the bottom of the cards, come from the photos: each month has the colour that stands out most in its pictures. On the strip, the months a card is about are raised.
 - The title above the memory ("1 year ago" or the date) comes from Immich and cannot be changed.
 - Pictures that are archived, locked or show hidden people are never used. To leave somebody out, hide the person in Immich or use the album `No Recap`.
 - The last card shows no names and, if possible, no people, so it can be shared without a second thought.

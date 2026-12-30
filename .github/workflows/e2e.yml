@@ -39,11 +39,11 @@ jobs:
       - name: Pull Immich, the registry sometimes limits the rate
         run: |
           for i in 1 2 3 4 5; do
-            docker compose pull --ignore-buildable immich-server redis database immich-machine-learning && exit 0
+            docker compose pull --ignore-buildable immich-server redis database immich-machine-learning ntfy && exit 0
             sleep $((i * 15))
           done
           exit 1
-      - run: docker compose up -d immich-server redis database immich-machine-learning
+      - run: docker compose up -d immich-server redis database immich-machine-learning ntfy
       - run: python tests/e2e/check.py fill
       - name: Create API keys with the documented permissions
         run: python tests/e2e/check.py keys >> "$GITHUB_ENV"

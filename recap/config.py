@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -74,6 +75,8 @@ class Config:
     show_days: int = 7
     video: bool = False
     music: str = ""  # empty: one of the bundled tracks
+    ntfy: dict[str, str] = field(default_factory=dict)  # e-mail address (or "" for everybody else) -> topic address
+    ntfy_token: str = ""
     min_photos: int = 25
     max_analyze: int = 600
 
@@ -97,6 +100,9 @@ class Config:
     def language_for(self, email: str) -> str:
         return self.user_languages.get(email.lower(), self.language)
 
+    def ntfy_for(self, email: str) -> str:
+        return self.ntfy.get(email.lower()) or self.ntfy.get("", "")
+
     def wants_user(self, email: str) -> bool:
         return not self.users or email.lower() in (u.lower() for u in self.users)
 
@@ -112,6 +118,7 @@ class Config:
             catch_up_days=_int("RECAP_CATCH_UP_DAYS", cls.catch_up_days),
             show_days=max(1, _int("RECAP_SHOW_DAYS", cls.show_days)),
             music=_str("RECAP_MUSIC"),
+            ntfy_token=_str("NTFY_TOKEN"),
             min_photos=_int("RECAP_MIN_PHOTOS", cls.min_photos),
             max_analyze=max(50, _int("RECAP_MAX_ANALYZE", cls.max_analyze)),
             ai_url=_str("AI_BASE_URL").rstrip("/"),
@@ -129,6 +136,11 @@ class Config:
         for lang in {c.language, *c.user_languages.values()}:
             if lang not in ("en", "de"):
                 raise SystemExit(f"Unsupported language {lang!r}, available: en, de")
+        for entry in _list("NTFY_URL"):
+            email, _, url = entry.rpartition("=")
+            if not re.fullmatch(r"https?://[^/]+(/[^/]+)*/[-_A-Za-z0-9]{1,64}", url):
+                raise SystemExit(f"NTFY_URL needs an address with a topic, e.g. https://ntfy.sh/my-secret-topic, not {url!r}")
+            c.ntfy[email.strip().lower()] = url
         kind = _str("RECAP_FORMAT", "cards").lower()
         if kind not in ("cards", "video"):
             raise SystemExit(f"RECAP_FORMAT must be cards or video, not {kind!r}")

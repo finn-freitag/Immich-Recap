@@ -162,8 +162,8 @@ def remove(api: Immich, year: int) -> int:
     return len(cards)
 
 
-def publish(cfg: Config, api: Immich, year: int, cards: list[Path], first: date) -> None:
-    """Uploads the cards and creates the memory, visible from the day `first`."""
+def publish(cfg: Config, api: Immich, year: int, cards: list[Path], first: date) -> str:
+    """Uploads the cards and creates the memory, visible from the day `first`. Returns its id."""
     remove(api, year)
     day = card_day(year, first)
     ids: list[str] = []
@@ -172,7 +172,7 @@ def publish(cfg: Config, api: Immich, year: int, cards: list[Path], first: date)
             ids.append(api.upload(path, card_time(day, i).astimezone(UTC)))
         log.info("%s: waiting for Immich to process %d cards", api.user.name, len(ids))
         api.wait_for_previews(ids)
-        api.create_memory(year, day, ids, first, cfg.show_days)
+        memory = api.create_memory(year, day, ids, first, cfg.show_days)
     except Exception:
         api.delete_cards(ids)
         raise
@@ -181,3 +181,4 @@ def publish(cfg: Config, api: Immich, year: int, cards: list[Path], first: date)
     except RuntimeError as e:
         log.warning("Could not stack the cards: %s", e)
     log.info("%s: recap %d is ready", api.user.name, year)
+    return memory

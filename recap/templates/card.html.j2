@@ -42,10 +42,10 @@ img { display: block; }
 .mosaic { position: absolute; left: 0; top: 0; width: 1080px; height: 990px; display: grid; gap: 4px; overflow: hidden; }
 .mosaic img { width: 100%; height: 100%; object-fit: cover; }
 
-.bars { display: grid; grid-template-columns: 130px 1fr; row-gap: 0; align-items: center; flex: 1; align-content: space-between; margin-top: 70px; }
+.bars { display: grid; grid-template-columns: 130px 1fr; row-gap: 0; align-items: center; flex: 1; align-content: space-between; margin-top: 60px; }
 .bars span { font-size: 40px; color: var(--soft); }
 .bars div { display: flex; align-items: center; gap: 20px; font-size: 40px; color: var(--soft); font-variant-numeric: tabular-nums; }
-.bars u { display: block; height: 72px; min-width: 6px; border-radius: 0 6px 6px 0; }
+.bars u { display: block; height: 66px; min-width: 6px; border-radius: 0 6px 6px 0; }
 .bars .top, .bars .top + div { color: var(--ink); font-weight: 700; }
 
 .places { display: grid; gap: 34px; margin-top: auto; }
@@ -133,7 +133,8 @@ img { display: block; }
 {% elif card.kind == "months" %}
 <body class="{{ quiet }}">
 <div class="pad">{{ title(d.title) }}<p style="margin-top: 26px">{{ d.sub }}</p>
-<div class="bars">{% for r in d.rows %}<span class="{{ 'top' if r.top }}">{{ r.name }}</span><div><u style="width: {{ (r.share * 82)|round(1) }}%; background: {{ css(r.color) }}"></u>{{ r.n }}</div>{% endfor %}</div></div>
+<div class="bars">{% for r in d.rows %}<span class="{{ 'top' if r.top }}">{{ r.name }}</span><div><u style="width: {{ (r.share * 82)|round(1) }}%; background: {{ css(r.color) }}"></u>{{ r.n }}</div>{% endfor %}</div>
+<p style="margin-top: 56px; font-size: 36px">{{ d.note }}</p></div>
 
 {% elif card.kind == "map" %}
 <body class="pale">

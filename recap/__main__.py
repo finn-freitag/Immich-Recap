@@ -20,6 +20,7 @@ from . import __version__
 from .config import ALIVE, Config, Moment
 from .job import make, publish, remove, sessions
 from .model import CARD_PREFIX
+from .notify import notify
 
 log = logging.getLogger("recap")
 
@@ -119,9 +120,10 @@ def show(cfg: Config, year: int, first: date) -> bool:
 
     def work(api) -> None:
         if cards := pending.cards(api.user.id):
-            publish(cfg, api, year, cards, first)
+            memory = publish(cfg, api, year, cards, first)
             state.add(year, api.user.id)
             pending.drop(api.user.id)
+            notify(cfg, api.user, year, memory)
 
     return each_user(cfg, work)
 
@@ -223,6 +225,7 @@ def main() -> None:
     r = sub.add_parser("remove", help="delete recaps from Immich")
     r.add_argument("--year", type=int, required=True)
     r.add_argument("--user", action="append", help="e-mail address, can be repeated")
+    sub.add_parser("test-notification", help="send a test notification to every user")
     sub.add_parser("health", help="container health check")
     args = ap.parse_args()
 
@@ -251,6 +254,12 @@ def main() -> None:
         ok = prepare(cfg, args.year, date.today(), args.force)
         ok = show(cfg, args.year, date.today()) and ok
         sys.exit(0 if ok else 1)
+    if args.cmd == "test-notification":
+        if not cfg.ntfy:
+            sys.exit("NTFY_URL is not set")
+        results: list[bool] = []
+        ok = each_user(cfg, lambda api: results.append(notify(cfg, api.user, recap_year(date.today()), test=True)))
+        sys.exit(0 if ok and all(results) else 1)
     if args.cmd == "remove":
         sys.exit(0 if each_user(cfg, lambda api: log.info("%s: removed %d cards", api.user.name, remove(api, args.year))) else 1)
     serve(cfg)

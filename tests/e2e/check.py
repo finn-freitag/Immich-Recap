@@ -1,6 +1,7 @@
 """Fills a fresh Immich with generated pictures of two users, or checks the recap. usage: check.py fill|keys|verify|video|gone"""
 
 import io
+import json
 import sys
 import time
 from datetime import datetime, timedelta
@@ -105,6 +106,9 @@ def verify(video: bool = False) -> None:
             assert any("Portugal" in t for t in texts) == (user == "ada"), texts
         stacks = api.get("/stacks", headers=headers).json()
         assert [len(s["assets"]) for s in stacks] == [len(names)], "not stacked"
+        pushed = [json.loads(x) for x in httpx.get("http://127.0.0.1:2586/recap/json?poll=1").text.splitlines()]
+        mine = [m for m in pushed if m.get("click") == f"immich://memory?id={found[0]['id']}"]
+        assert [m["title"] for m in mine] == [{"ada": "Your 2025 recap is ready", "bob": "Dein Jahresrückblick 2025 ist da"}[user]], pushed
         print(user, names)
 
 

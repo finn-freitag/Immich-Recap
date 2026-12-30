@@ -3,17 +3,18 @@ from datetime import date, datetime
 from types import SimpleNamespace
 
 import cv2
+import httpx
 import numpy as np
 import pytest
 from PIL import Image
 
-from recap import film
+from recap import film, notify
 from recap.__main__ import Pending, State, next_run, recap_year, show_time
 from recap.ai import parse
 from recap.clip import Clip, all_texts
 from recap.config import Config
 from recap.i18n import Texts
-from recap.immich import parse_seconds, to_asset, unique
+from recap.immich import User, parse_seconds, to_asset, unique
 from recap.layout import collage, photo_height, world
 from recap.model import Face, Look, Person
 from recap.people import birthday_in, is_self
@@ -259,7 +260,15 @@ def test_config(monkeypatch):
 
 @pytest.mark.parametrize(
     ("name", "value"),
-    [("RECAP_RUN_AT", "2 Uhr"), ("RECAP_FORMAT", "gif"), ("IMMICH_URL", ""), ("IMMICH_URL", "immich:2283"), ("IMMICH_APIKEY", ""), ("RECAP_MUSIC", "/no.mp3")],
+    [
+        ("RECAP_RUN_AT", "2 Uhr"),
+        ("RECAP_FORMAT", "gif"),
+        ("IMMICH_URL", ""),
+        ("IMMICH_URL", "immich:2283"),
+        ("IMMICH_APIKEY", ""),
+        ("RECAP_MUSIC", "/no.mp3"),
+        ("NTFY_URL", "https://ntfy.sh"),
+    ],
 )
 def test_wrong_settings_are_explained(monkeypatch, name, value):
     monkeypatch.setenv("IMMICH_URL", "http://immich:2283")
@@ -403,8 +412,6 @@ def test_every_upload_is_unique():
 
 
 def test_waits_until_immich_answers(monkeypatch):
-    import httpx
-
     import recap.__main__ as main
 
     calls = []
@@ -419,3 +426,23 @@ def test_waits_until_immich_answers(monkeypatch):
     monkeypatch.setattr(main.time, "sleep", lambda s: None)
     main.wait_for_immich(Config(immich_url="http://immich:2283"))
     assert calls == ["http://immich:2283/api/server/ping"] * 3
+
+
+def test_notification(monkeypatch):
+    monkeypatch.setenv("IMMICH_URL", "http://immich:2283")
+    monkeypatch.setenv("IMMICH_APIKEY", "a")
+    monkeypatch.setenv("NTFY_URL", "Ben@x.de=https://push.x.de/ntfy/ben,https://ntfy.sh/all")
+    monkeypatch.setenv("NTFY_TOKEN", "tk_1")
+    monkeypatch.setenv("RECAP_USER_LANGUAGES", "ben@x.de:de")
+    sent, answers = [], [httpx.Response(502), httpx.Response(200), httpx.Response(200), httpx.Response(403)]
+    monkeypatch.setattr(notify.httpx, "post", lambda url, **kw: sent.append((url, kw)) or answers[len(sent) - 1])
+    monkeypatch.setattr(notify.time, "sleep", lambda s: None)
+    cfg = Config.from_env()
+    assert notify.notify(cfg, User("1", "ben@x.de", "Ben Müller"), 2026, "m1")  # works at the second attempt
+    assert notify.notify(cfg, User("2", "anna@x.de", "Anna"), 2026)
+    assert not notify.notify(cfg, User("2", "anna@x.de", "Anna"), 2026)  # refused: no exception, no further attempts
+    assert [url for url, _ in sent] == ["https://push.x.de/ntfy", "https://push.x.de/ntfy", "https://ntfy.sh", "https://ntfy.sh"]
+    german, english = sent[1][1]["json"], sent[2][1]["json"]
+    assert german["topic"] == "ben" and german["title"] == "Dein Jahresrückblick 2026 ist da" and german["message"].startswith("Ben, dein Jahr")
+    assert german["click"] == "immich://memory?id=m1" and english["title"] == "Your 2026 recap is ready"
+    assert sent[0][1]["headers"] == {"Authorization": "Bearer tk_1"}

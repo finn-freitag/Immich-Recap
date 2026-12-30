@@ -182,7 +182,7 @@ class Story:
         rows = [{"name": t.month(i + 1, "abbreviated"), "n": t.num(n), "share": n / max(s.months), "color": self.colors[i], "top": i == top} for i, n in enumerate(s.months)]
         title = t("month_title", month=t.month(top + 1))
         sub = t("month_sub", n=s.months[top], share=round(100 * s.months[top] / s.photos))
-        return Card("months", {"rows": rows, "title": title, "sub": sub}, f"{title} {sub}", self._month_hue(top + 1), [top + 1])
+        return Card("months", {"rows": rows, "title": title, "sub": sub, "note": t("month_colors")}, f"{title} {sub}", self._month_hue(top + 1), [top + 1])
 
     def _map(self) -> Card | None:
         s, t = self.s, self.t
