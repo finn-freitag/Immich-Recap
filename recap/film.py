@@ -32,7 +32,7 @@ def pick_music(own: str, year: int) -> Path:
 
 
 def _decode(music: Path) -> np.ndarray:
-    cmd = [imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-i", str(music), "-t", "240", "-ac", "1", "-ar", str(RATE), "-f", "f32le", "-"]
+    cmd = [imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-i", str(music), "-t", "90", "-ac", "1", "-ar", str(RATE), "-f", "f32le", "-"]
     return np.frombuffer(subprocess.run(cmd, check=True, capture_output=True).stdout, dtype=np.float32)
 
 
@@ -48,11 +48,16 @@ def find_beat(pcm: np.ndarray, rate: int = RATE) -> tuple[float, float]:
     onset = np.maximum(onset - np.convolve(onset, np.ones(87) / 87, mode="same"), 0)
     step = hop / rate
     t = np.arange(len(onset)) * step + 900 / rate  # a note shows up as soon as it enters the end of a window
-    freqs = np.arange(60, 180, 0.05) / 60
-    # strength of a pulse at every tempo, with its first harmonic, slightly preferring around 110 bpm
-    pulse = np.array([abs(onset @ np.exp(-2j * np.pi * f * t)) + 0.5 * abs(onset @ np.exp(-4j * np.pi * f * t)) for f in freqs])
-    pulse *= np.exp(-0.5 * (np.log2(freqs * 60 / 110) / 0.7) ** 2)
-    f = float(freqs[int(pulse.argmax())])
+
+    def pulse(bpm: np.ndarray) -> np.ndarray:
+        """Strength of a pulse at every tempo, with its first harmonic, slightly preferring around 110 bpm."""
+        wave = [abs(onset @ np.exp(-2j * np.pi * b / 60 * t)) + 0.5 * abs(onset @ np.exp(-4j * np.pi * b / 60 * t)) for b in bpm]
+        return np.array(wave) * np.exp(-0.5 * (np.log2(bpm / 110) / 0.7) ** 2)
+
+    coarse = np.arange(60, 180, 0.25)
+    near = coarse[pulse(coarse).argmax()]
+    fine = np.arange(near - 0.3, near + 0.3, 0.02)
+    f = float(fine[pulse(fine).argmax()]) / 60
     phase = np.angle(onset @ np.exp(-2j * np.pi * f * t))
     return 1 / f, float(-phase / (2 * np.pi * f)) % (1 / f)
 

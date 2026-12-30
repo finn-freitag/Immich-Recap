@@ -143,7 +143,7 @@ With several keys, `--user you@example.com` limits each of these commands to one
 
 ### How long it takes
 
-DURATION
+The slowest part is recognising what is on the pictures: about 10 pictures per second on 6 CPU cores, for the year and the year before. After that, a user takes one to two minutes, plus one for a video. So 5000 photos a year mean roughly a quarter of an hour, and much longer on a Raspberry Pi. The results are kept in the volume, which makes the next run much faster. A preview a few days earlier therefore does most of the work in advance.
 
 ### Vision model (optional)
 
