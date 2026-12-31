@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
@@ -16,19 +17,34 @@ from .config import ASSETS
 log = logging.getLogger("recap.film")
 
 FPS, W, H = 30, 1080, 1920
-SECONDS = 3.8  # per card, rounded to whole beats
 LONGER = {"cover": 0.8, "collage": 1.15, "summary": 1.7}
 ZOOM = 0.035  # a card grows by this much while it is visible
 SLIDE = 0.55  # seconds
 RATE = 11025  # Hz, enough to find the beat
 
 
-def pick_music(own: str, year: int) -> Path:
-    """The bundled tracks take turns, so that the next recap sounds different."""
+def _length(music: Path) -> float:
+    """In seconds."""
+    said = subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-i", str(music)], capture_output=True, text=True, errors="replace").stderr
+    found = re.search(r"Duration: (\d+):(\d+):([\d.]+)", said)
+    return int(found[1]) * 3600 + int(found[2]) * 60 + float(found[3]) if found else 0.0
+
+
+def pick_music(own: str, year: int, needed: float) -> Path:
+    """The bundled tracks take turns, so that the next recap sounds different. Those shorter than `needed` seconds are skipped."""
     if own:
         return Path(own)
     tracks = sorted((ASSETS / "music").glob("*.mp3"))
-    return tracks[year % len(tracks)]
+    turn = tracks[year % len(tracks) :] + tracks[: year % len(tracks)]
+    return next((t for t in turn if _length(t) >= needed), max(turn, key=_length))
+
+
+def repeat(length: float, first: float, beat: float, total: float) -> str:
+    """Audio filter that repeats music which is too short. It jumps back on the beat, before the last seconds fade out."""
+    beats = int((length - first - 5) / beat) // 16 * 16
+    if first + total <= length or beats < 16:
+        return ""
+    return f"aresample=48000,atrim=end={beats * beat:.4f},aloop=loop=-1:size={round(beats * beat * 48000)},"
 
 
 def _decode(music: Path) -> np.ndarray:
@@ -62,10 +78,14 @@ def find_beat(pcm: np.ndarray, rate: int = RATE) -> tuple[float, float]:
     return 1 / f, float(-phase / (2 * np.pi * f)) % (1 / f)
 
 
-def schedule(kinds: list[str], beat: float) -> list[float]:
-    """How long every card is visible, in whole pairs of beats."""
-    pair = 2 * beat
-    return [max(1, round(SECONDS * LONGER.get(k, 1) / pair)) * pair for k in kinds]
+def schedule(kinds: list[str], beat: float, seconds: float) -> list[float]:
+    """How long every card is visible: `seconds` on average, each in whole pairs of beats."""
+    pair, wanted, given, lengths = 2 * beat, 0.0, 0.0, []
+    for k in kinds:
+        wanted += seconds * LONGER.get(k, 1)
+        lengths.append(max(1, round((wanted - given) / pair)) * pair)
+        given += lengths[-1]
+    return lengths
 
 
 def _ease(x: float) -> float:
@@ -108,21 +128,23 @@ def frames(cards: list[Path], lengths: list[float]):
         yield frame
 
 
-def film(cards: list[Path], out: Path, own_music: str, year: int, taken: datetime) -> None:
-    music = pick_music(own_music, year)
+def film(cards: list[Path], out: Path, own_music: str, year: int, taken: datetime, seconds: float) -> None:
+    kinds = [c.stem.rsplit("-", 1)[1] for c in cards]
+    music = pick_music(own_music, year, sum(schedule(kinds, 0.5, seconds)) + 5)
     beat, first = find_beat(_decode(music))
-    lengths = schedule([c.stem.rsplit("-", 1)[1] for c in cards], beat)
+    lengths = schedule(kinds, beat, seconds)
     total = sum(lengths)
     log.info("%s at %.0f bpm, %d cards, %.0f s", music.name, 60 / beat, len(cards), total)
+    again = repeat(_length(music), first, beat, total)
     local = taken.astimezone()
     cmd = [
         imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-y",
         "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
-        "-ss", f"{first:.3f}", "-stream_loop", "-1", "-i", str(music),
+        "-ss", f"{first:.3f}", *(() if again else ("-stream_loop", "-1")), "-i", str(music),
         "-map", "0:v", "-map", "1:a", "-map_metadata", "-1", "-t", f"{total:.3f}",
         "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-profile:v", "high", "-g", str(2 * FPS),
-        "-af", f"loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,afade=t=in:d=0.05,afade=t=out:st={total - 2.5:.3f}:d=2.5",
+        "-af", f"{again}loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,afade=t=in:d=0.05,afade=t=out:st={total - 2.5:.3f}:d=2.5",
         "-c:a", "aac", "-b:a", "192k", "-ac", "2",
         "-metadata", f"creation_time={taken.astimezone(UTC):%Y-%m-%dT%H:%M:%SZ}",
         "-metadata", f"com.apple.quicktime.creationdate={local:%Y-%m-%dT%H:%M:%S%z}",

@@ -320,7 +320,7 @@ def test_film(tmp_path):
         cards.append(tmp_path / f"immich-recap-2026-{i:02}-{kind}.jpg")
         Image.new("RGB", (1440, 2560), color).save(cards[-1])
     out = tmp_path / "film.mp4"
-    film.film(cards, out, "", 2026, datetime(2026, 12, 31, 23, 50))
+    film.film(cards, out, "", 2026, datetime(2026, 12, 31, 23, 50), 3.8)
     video = cv2.VideoCapture(str(out))
     n = int(video.get(cv2.CAP_PROP_FRAME_COUNT))
     assert 9 < n / 30 < 18 and video.get(cv2.CAP_PROP_FRAME_WIDTH) == 1080
@@ -328,6 +328,38 @@ def test_film(tmp_path):
     video.set(cv2.CAP_PROP_POS_FRAMES, n - 5)
     assert video.read()[1].mean(axis=(0, 1)).argmax() == 0
     assert unique(out.read_bytes()) != unique(out.read_bytes())
+
+
+@pytest.mark.parametrize("beat", [0.4, 0.5, 0.66])
+def test_seconds_per_card(beat):
+    kinds = ["cover", *["matted"] * 10, "summary"]
+    for seconds in (1, 3.8, 5.7, 12):
+        lengths = film.schedule(kinds, beat, seconds)
+        assert all(abs(n - max(seconds, 2 * beat)) < 2 * beat + 0.01 for n in lengths[1:-1])
+        assert sum(lengths[1:-1]) / 10 == pytest.approx(max(seconds, 2 * beat), abs=0.2)
+        assert lengths[0] <= max(lengths[1:-1]) <= lengths[-1]
+
+
+def test_music_is_long_enough():
+    lengths = {t.name[:2]: film._length(t) for t in (film.ASSETS / "music").glob("*.mp3")}
+    assert lengths["03"] == pytest.approx(104, abs=1)
+    assert film.pick_music("", 2027, 90).name[:2] == "03"
+    assert film.pick_music("", 2027, 125).name[:2] == "01"  # the third one is too short
+    assert film.pick_music("", 2027, 900).name[:2] == max(lengths, key=lengths.get)
+    assert film.repeat(150, 0.2, 0.5, 120) == ""
+    assert "atrim=end=144.0000,aloop=loop=-1:size=6912000" in film.repeat(150, 0.2, 0.5, 200)
+
+
+def test_seconds_per_card_setting(monkeypatch):
+    monkeypatch.setenv("IMMICH_URL", "http://immich:2283")
+    monkeypatch.setenv("IMMICH_APIKEY", "key")
+    for raw, value in (("", 5.7), ("8", 8), ("4.5", 4.5), ("4,5", 4.5)):
+        monkeypatch.setenv("RECAP_CARD_SECONDS", raw)
+        assert Config.from_env().card_seconds == value
+    for raw in ("0", "-3", "61", "nan", "fast"):
+        monkeypatch.setenv("RECAP_CARD_SECONDS", raw)
+        with pytest.raises(SystemExit, match="RECAP_CARD_SECONDS"):
+            Config.from_env()
 
 
 def test_single_photo_never_cuts_people_off():

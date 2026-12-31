@@ -146,7 +146,7 @@ def make(cfg: Config, api: Immich, year: int, first: date, out: Path) -> bool:
         drawn = Renderer(year, lang, selector, api, colors, out, day).run(cards)
         if cfg.video:
             log.info("%s: making the video", api.user.name)
-            film(drawn, out / f"{CARD_PREFIX}{year}-00-film.mp4", cfg.music, year, card_time(day, 0))
+            film(drawn, out / f"{CARD_PREFIX}{year}-00-film.mp4", cfg.music, year, card_time(day, 0), cfg.card_seconds)
             for path in drawn[:-1]:  # the summary stays as a picture to share
                 path.unlink()
     log.info("%s: finished after %d s", api.user.name, time.time() - started)

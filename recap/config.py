@@ -26,6 +26,17 @@ def _int(name: str, default: int) -> int:
         raise SystemExit(f"{name} must be a whole number, got {raw!r}") from None
 
 
+def _seconds(name: str, default: float) -> float:
+    raw = _str(name)
+    try:
+        value = float(raw.replace(",", ".")) if raw else default
+    except ValueError:
+        value = 0
+    if not 1 <= value <= 60:
+        raise SystemExit(f"{name} must be a number of seconds from 1 to 60, got {raw!r}")
+    return value
+
+
 def _bool(name: str, default: bool) -> bool:
     raw = _str(name).lower()
     return default if not raw else raw in ("1", "true", "yes", "on")
@@ -75,6 +86,7 @@ class Config:
     show_days: int = 7
     video: bool = False
     music: str = ""  # empty: one of the bundled tracks
+    card_seconds: float = 5.7  # how long the video shows a card
     ntfy: dict[str, str] = field(default_factory=dict)  # e-mail address (or "" for everybody else) -> topic address
     ntfy_token: str = ""
     min_photos: int = 25
@@ -118,6 +130,7 @@ class Config:
             catch_up_days=_int("RECAP_CATCH_UP_DAYS", cls.catch_up_days),
             show_days=max(1, _int("RECAP_SHOW_DAYS", cls.show_days)),
             music=_str("RECAP_MUSIC"),
+            card_seconds=_seconds("RECAP_CARD_SECONDS", cls.card_seconds),
             ntfy_token=_str("NTFY_TOKEN"),
             min_photos=_int("RECAP_MIN_PHOTOS", cls.min_photos),
             max_analyze=max(50, _int("RECAP_MAX_ANALYZE", cls.max_analyze)),

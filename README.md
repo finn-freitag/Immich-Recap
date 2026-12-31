@@ -129,6 +129,7 @@ With several keys, `--user you@example.com` limits each of these commands to one
 | `IMMICH_URL` | required | Address of Immich |
 | `IMMICH_APIKEY` | required | API key, or several separated by commas |
 | `RECAP_FORMAT` | `cards` | `cards`: about 20 pictures to swipe through. `video`: one film of them with music, followed by the summary as a picture to share. |
+| `RECAP_CARD_SECONDS` | `5.7` | For videos: how many seconds each card is visible, from 1 to 60. Cards change on the beat, so it can be a little more or less. The cover is shown a bit shorter, collages and the summary longer. |
 | `RECAP_MUSIC` | bundled | For videos: path of your own music file inside the container, e.g. `/data/song.mp3`. By default, the bundled tracks take turns from year to year. |
 | `RECAP_RUN_AT` | `01-01 02:00` | When processing starts, as `month-day hour:minute`. A date in November or December gives the recap of that same year, a date in any other month the recap of the previous year. With an early date, pictures taken after it are in no recap. |
 | `RECAP_SHOW_AT` | when finished | When the recap appears in Immich. The finished recap is kept until then. Allow some time for processing. |
