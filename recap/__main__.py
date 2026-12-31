@@ -218,7 +218,7 @@ def main() -> None:
     sub = ap.add_subparsers(dest="cmd")
     sub.add_parser("serve", help="wait for RECAP_RUN_AT (default)")
     g = sub.add_parser("generate", help="create recaps now and show them right away")
-    g.add_argument("--year", type=int, default=recap_year(date.today()))
+    g.add_argument("--year", type=int, default=recap_year(date.today()), help="any year, default: %(default)s")
     g.add_argument("--user", action="append", help="e-mail address, can be repeated")
     g.add_argument("--force", action="store_true", help="replace an existing recap")
     g.add_argument("--preview", type=Path, metavar="DIR", help="only write the pictures to DIR, change nothing in Immich")

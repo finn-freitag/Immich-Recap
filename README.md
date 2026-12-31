@@ -15,7 +15,7 @@ Everything runs on your own server. No picture leaves it, unless you connect an 
 - **Trips**: stays away from home are recognised by location: "A few impressions from your vacation in Portugal"
 - **Themes**: what you photographed noticeably often: "This year you focused on sunsets"
 - **People**: who you photographed on the most days, and their birthdays (if you entered them in Immich)
-- **Highlights**: group photo, view and photo of the year, your favourites
+- **Highlights**: group photo with you in it, view and photo of the year, your favourites
 
 Cards only appear if there is enough material for them. A small library gets a shorter recap.
 
@@ -103,24 +103,62 @@ IMMICH_APIKEY=key-of-anna,key-of-ben,key-of-cleo
 
 Everyone gets their own recap from their own library. If one key stops working, the others are not affected.
 
-### Try it now
+### Commands
 
-Write the recap into a folder without changing anything in Immich:
+Recaps are made by themselves once a year. With these commands you can also make them whenever you like. Run them in the folder of your `docker-compose.yml`.
+
+**Look at a recap first**, without changing anything in Immich. The pictures end up in the folder `preview`:
 
 ```bash
-docker compose exec immich-recap recap generate --year 2025 --preview /data/preview
+docker compose exec immich-recap recap generate --year 2026 --preview /data/preview
 docker compose cp immich-recap:/data/preview ./preview
 ```
 
-Create the recap in Immich right away, replace it, or delete it again:
+**Create the recap in Immich** right away. It appears at the top of the timeline as soon as it is finished:
 
 ```bash
-docker compose exec immich-recap recap generate --year 2025
-docker compose exec immich-recap recap generate --year 2025 --force
-docker compose exec immich-recap recap remove --year 2025
+docker compose exec immich-recap recap generate --year 2026
 ```
 
-With several keys, `--user you@example.com` limits each of these commands to one user.
+**Make it again and replace it**, for example after changing a setting (run `docker compose up -d` first, so that the container knows the new setting):
+
+```bash
+docker compose exec immich-recap recap generate --year 2026 --force
+```
+
+A recap you have made yourself counts: the yearly run does not make another one for the same year. If you make this year's recap before the year is over, use `--force` in January to include the last days.
+
+**Delete it from Immich:**
+
+```bash
+docker compose exec immich-recap recap remove --year 2026
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--year` | Any year. Without it, `generate` makes the recap of this year in November and December, and of the previous year in all other months. |
+| `--user you@example.com` | Only this user, if there are several keys |
+| `-e RECAP_FORMAT=video` | Right after `exec`: a setting for this one time, here a video instead of cards |
+
+### Recaps of earlier years, and an album with all of them
+
+One command makes several years in a row, here without a notification for each of them:
+
+```bash
+for year in 2022 2023 2024 2025; do
+  docker compose exec -e NTFY_URL= immich-recap recap generate --year $year
+done
+```
+
+Each recap is dated 31 December of its year, so it does not get in the way of your newer photos. Years with fewer than 25 photos are skipped.
+
+For the next 7 days (`RECAP_SHOW_DAYS`) all of them are at the top of the timeline, after that under Memories. To collect them in an album:
+
+1. In the web version of Immich, click into the search field, choose *File name* and search for `immich-recap`. This finds the cards of all years, or with `immich-recap-2025` those of one year.
+2. Scroll down until all cards are loaded, tick one of them and click *Select all* at the top.
+3. Click the plus sign, *Add to album*, *New Album*.
+
+In the album, set the order to *Oldest first*, and the years and cards are in the right order. If you replace a recap with `--force`, add its new cards to the album again.
 
 ## Settings
 
@@ -193,6 +231,7 @@ If the server does not answer, the recap is made without it.
 - The colours of the months, in the bar chart and in the strip at the bottom of the cards, come from the photos: each month has the colour that stands out most in its pictures. On the strip, the months a card is about are raised.
 - The title above the memory ("1 year ago" or the date) comes from Immich and cannot be changed.
 - Pictures that are archived, locked or show hidden people are never used. To leave somebody out, hide the person in Immich or use the album `No Recap`.
+- The group photo of the year always has you in it. For this, your face needs a name under *People* in Immich: the name of your account, your first name, or `Me`. Otherwise this card is left out.
 - The last card shows no names and, if possible, no people, so it can be shared without a second thought.
 - Face recognition also finds the faces on the cards.
 
