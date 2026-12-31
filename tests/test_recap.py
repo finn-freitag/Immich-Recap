@@ -18,12 +18,13 @@ from recap.i18n import Texts
 from recap.immich import User, parse_seconds, to_asset, unique
 from recap.layout import collage, photo_height, world
 from recap.model import Face, Look, Person
-from recap.people import birthday_in, is_self
+from recap.people import birthday_in, is_self, myself
 from recap.places import code_of, find_homes, find_trips
 from recap.quality import analyse, dominant, oklab
 from recap.render import card_day
 from recap.select import Selector, score
 from recap.stats import camera_name, compute, longest_streak
+from recap.story import Story
 from tests.helpers import BERLIN, LISBON, MUNICH, PARIS, home_year, shot, stay, without
 
 
@@ -188,6 +189,54 @@ def test_languages_have_the_same_texts():
 def test_birthdays_and_self():
     assert birthday_in(date(2000, 2, 29), 2026) == date(2026, 2, 28)
     assert is_self(Person("1", "Anna"), "Anna Muster") and not is_self(Person("1", "Anna Meier"), "Anna Muster")
+
+
+def test_analysis_of_other_years_is_kept(tmp_path):
+    looked = []
+
+    class Fake:
+        def image(self, data):
+            looked.append(data)
+            return np.ones(768, dtype=np.float32)
+
+    api = SimpleNamespace(user=User("u", "a@x", "Anna"), image=lambda i, size: i)
+    cfg = Config(data_dir=tmp_path)
+    old, middle, new = (shot(datetime(y, 5, 1)) for y in (2024, 2025, 2026))
+    (tmp_path / "vectors").mkdir()
+    with (tmp_path / "vectors" / "u.npz").open("wb") as f:  # as version 1.1 left it
+        np.savez(f, ids=np.array([new.id]), vectors=np.ones((1, 768), dtype=np.float16))
+    assert set(job._vectors(cfg, api, 2026, [new, middle], Fake())) == {new.id, middle.id} and looked == [middle.id]
+    assert set(job._vectors(cfg, api, 2025, [middle, old], Fake())) == {middle.id, old.id} and looked == [middle.id, old.id]
+    (tmp_path / "vectors" / "u.npz").unlink()
+    assert set(job._vectors(cfg, api, 2026, [new, middle], Fake())) == {new.id, middle.id} and len(looked) == 2
+
+
+def test_which_person_is_the_user():
+    people = {i: Person(i, n) for i, n in (("1", "Anna"), ("2", "Anna Muster"), ("3", "Anna Meier"), ("4", "Ben"), ("5", ""))}
+    photos = [shot(datetime(2026, 1, 1), people=["3", "4"]), shot(datetime(2026, 1, 2), people=["3"]), shot(datetime(2026, 1, 3), people=["2"])]
+    assert myself(photos, people, "Anna Muster") == {"2"}  # not the other Anna
+    assert myself(photos, people, "Anna") == {"1"}
+    assert myself(photos, {k: people[k] for k in "145"}, "Anna Muster") == {"1"}
+    assert myself(photos, {k: people[k] for k in "234"}, "Anna") == {"3"}  # in most pictures
+    assert myself(photos, people, "Admin") == set() == myself(photos, people, "")
+    assert myself(photos, {**people, "6": Person("6", "Ich")}, "Admin") == {"6"}
+
+
+def test_group_photo_shows_the_user():
+    faces = Look(sharp=0.6, exposure=1, faces=[Face(0.1 + 0.2 * i, 0.4, 0.12, 0.12, sharp=0.6, blink=0.1, smile=0.8) for i in range(4)])
+    others = shot(datetime(2026, 5, 1), people=["ben", "cleo", "dora"], look=faces, favorite=True, rating=5, beauty=0.9)
+    unknown = shot(datetime(2026, 5, 9), group=0.9, look=faces, favorite=True, rating=5, beauty=0.9)
+    mine = shot(datetime(2026, 6, 1), people=["anna", "ben", "cleo"], look=faces, beauty=0.6)
+    people = {n: Person(n, n.title()) for n in ("anna", "ben", "cleo", "dora")}
+
+    def photo(photos, user="Anna Muster"):
+        story = Story(SimpleNamespace(user=User("u", "a@x", user)), None, None, photos, [], people, Selector(photos, {}, None, Path(), 0), Texts("en"), [])
+        card = story._together()
+        return card and card.data["photo"]
+
+    assert photo([others, unknown, mine]) is mine
+    assert photo([others, unknown]) is None
+    assert photo([others, unknown, mine], "Admin") is None
 
 
 def test_ai_answers():

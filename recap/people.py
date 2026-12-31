@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import math
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -46,6 +46,19 @@ class Birthday:
 def is_self(p: Person, user_name: str) -> bool:
     a, b = p.name.lower().split(), user_name.lower().split()
     return bool(a and b) and (p.name.strip().lower() in ("me", "ich", "myself") or a == b or (a[0] == b[0] and (len(a) == 1 or len(b) == 1)))
+
+
+def myself(assets: list[Asset], people: dict[str, Person], user_name: str) -> set[str]:
+    """The user among the people Immich has recognised, by name. Empty if nobody has that name."""
+    found = {p.id: p.name for p in people.values() if is_self(p, user_name)}
+    exact = {i for i, name in found.items() if name.lower().split() == user_name.lower().split() or name.strip().lower() in ("me", "ich", "myself")}
+    if exact or len({n.lower() for n in found.values()}) <= 1:
+        return exact or set(found)
+    # only the first name matches, and that of several people: most likely the one with the most pictures
+    count = Counter(p for a in assets for p in a.people if p in found)
+    best = max(found, key=lambda i: count[i])
+    log.warning("%s could be %s, assuming %s. Give the person exactly the name of the account.", user_name, " or ".join(sorted(set(found.values()))), found[best])
+    return {best}
 
 
 def friends(assets: list[Asset], people: dict[str, Person], user_name: str) -> list[Friend]:

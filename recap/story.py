@@ -15,7 +15,7 @@ from .i18n import Texts
 from .immich import Immich
 from .layout import collage, photo_height, world
 from .model import Asset, Person
-from .people import birthdays, friends, portrait
+from .people import birthdays, friends, myself, portrait
 from .places import Trip, code_of
 from .select import Selector, has_people, is_nature, is_selfie, score
 from .stats import Stats, camera_name
@@ -295,7 +295,12 @@ class Story:
         return Card("birthdays", {"title": title, "rows": rows}, f"{title}: {', '.join(r['name'] for r in rows)}", 350, sorted({r["month"] for r in rows}))
 
     def _together(self) -> Card | None:
-        pool = [a for a in self.photos if len(a.people) >= 3 or a.group > 0.5]
+        """Only with the user in it: a group of strangers or an event somebody else celebrated is not their group photo."""
+        me = myself(self.photos, self.people, self.api.user.name)
+        if not me:
+            log.info("%s: no group photo, nobody in Immich is called %r. Name your own face under People, or call it Me.", self.api.user.name, self.api.user.name)
+            return None
+        pool = [a for a in self.photos if me.intersection(a.people) and (len(a.people) >= 3 or a.group > 0.5)]
         crowd = lambda a: 0.0 if not a.look else 0.1 * min(6, len(a.look.prominent())) - 1.5 * (len(a.look.prominent()) < 3) - 0.5 * is_selfie(a)  # noqa: E731
         found = self.sel.pick(pool, 1, bonus=crowd)
         if not found or not found[0].look or len(found[0].look.prominent()) < 3 or score(found[0]) < 0.6:

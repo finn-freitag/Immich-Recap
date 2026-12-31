@@ -51,16 +51,18 @@ def sessions(cfg: Config) -> Iterator[Immich | None]:
             api.close()
 
 
-def _vectors(cfg: Config, api: Immich, photos: list[Asset], clip: Clip) -> dict[str, np.ndarray]:
+def _vectors(cfg: Config, api: Immich, year: int, photos: list[Asset], clip: Clip) -> dict[str, np.ndarray]:
     """What the pictures look like to the model. Kept in the data folder, because this is the slowest part of a run."""
-    path = cfg.data_dir / "vectors" / f"{api.user.id}.npz"
-    known: dict[str, np.ndarray] = {}
-    try:
-        with np.load(path) as f:
-            known = dict(zip(f["ids"].tolist(), f["vectors"], strict=True))
-    except (OSError, ValueError, KeyError):
-        pass
-    vectors = {a.id: known[a.id] for a in photos if a.id in known}
+    folder = cfg.data_dir / "vectors"
+    path = folder / f"{api.user.id}-{year}.npz"
+    wanted, vectors = {a.id for a in photos}, {}
+    # a recap also looks at the year before, so those of the neighbouring years help; the last one is from version 1.1
+    for name in (path.name, f"{api.user.id}-{year - 1}.npz", f"{api.user.id}-{year + 1}.npz", f"{api.user.id}.npz"):
+        try:
+            with np.load(folder / name) as f:
+                vectors |= {i: v for i, v in zip(f["ids"].tolist(), f["vectors"], strict=True) if i in wanted}
+        except (OSError, ValueError, KeyError):
+            pass
     todo = [a for a in photos if a.id not in vectors]
 
     def save() -> None:
@@ -126,7 +128,7 @@ def make(cfg: Config, api: Immich, year: int, first: date, out: Path) -> bool:
         vectors: dict[str, np.ndarray] = {}
         if MODEL.exists():
             clip = Clip()
-            vectors = _vectors(cfg, api, photos + previous, clip)
+            vectors = _vectors(cfg, api, year, photos + previous, clip)
             clip_score(photos, vectors, clip)
             clip_score(previous, vectors, clip)
             del clip  # half a gigabyte
